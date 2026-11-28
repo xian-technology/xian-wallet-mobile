@@ -39,6 +39,11 @@ jest.mock("@xian-tech/client", () => ({
   }
 }));
 
+jest.mock("../wallet-controller", () => ({
+  loadUnlockedWalletMaterial: async () => ({ privateKey: "11".repeat(32), state: { publicKey: "addr-11111111" } }),
+  signWalletTransaction: (...args: unknown[]) => mockSignTx(...args.slice(2))
+}));
+
 import { XianRpcClient, chiToSupply } from "../rpc-client";
 import { SimulationFailedError } from "../simulation";
 
@@ -113,7 +118,7 @@ describe("XianRpcClient", () => {
 
     expect(mockSendTx).toHaveBeenCalledWith({
       sender: "addr-11111111",
-      signer: expect.objectContaining({ address: "addr-11111111" }),
+      signer: expect.objectContaining({ signTransaction: expect.any(Function) }),
       chainId: "xian-local",
       contract: "currency",
       function: "transfer",
@@ -221,7 +226,7 @@ describe("XianRpcClient", () => {
 
     const client = new XianRpcClient("http://127.0.0.1:26657");
     const result = await client.sendTransaction({
-      privateKey: "22".repeat(32),
+      privateKey: "11".repeat(32),
       contract: "currency",
       function: "transfer",
       kwargs: { to: "alice", amount: 5 },
@@ -245,7 +250,7 @@ describe("XianRpcClient", () => {
     if (receipt) mockWaitForTx.mockImplementation(receipt);
     const client = new XianRpcClient("http://127.0.0.1:26657");
     return client.sendTransaction({
-      privateKey: "22".repeat(32),
+      privateKey: "11".repeat(32),
       contract: "currency",
       function: "transfer",
       kwargs: { to: "alice", amount: 5 },

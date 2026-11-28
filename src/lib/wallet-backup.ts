@@ -16,11 +16,12 @@ export const WALLET_BACKUP_KDF_ITERATIONS = WALLET_KDF_ITERATIONS;
 export const MIN_WALLET_BACKUP_KDF_ITERATIONS = MIN_WALLET_KDF_ITERATIONS;
 
 export interface WalletBackupPayload {
+  accountVault?: import("@xian-tech/client").AccountVaultState;
   version: 1;
   type: "privateKey" | "mnemonic";
   mnemonic?: string;
   privateKey?: string;
-  accounts?: Array<{ index: number; name: string }>;
+  accounts?: Array<{ index: number; name: string; publicKey?: string; privateKey?: string }>;
   activeAccountIndex?: number;
   activeNetworkId?: string;
   networkPresets?: Array<{
@@ -47,7 +48,7 @@ export interface WalletBackupPayload {
 }
 
 export interface EncryptedWalletBackup {
-  version: 2;
+  version: 2 | 3;
   kind: "xian-wallet-backup";
   encryption: {
     algorithm: "AES-256-GCM";
@@ -93,7 +94,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 function isEncryptedWalletBackup(value: unknown): value is EncryptedWalletBackup {
   return (
     isRecord(value) &&
-    value.version === 2 &&
+    (value.version === 2 || value.version === 3) &&
     value.kind === "xian-wallet-backup" &&
     isBackupEncryption(value.encryption) &&
     typeof value.ciphertext === "string"
@@ -132,9 +133,9 @@ export async function encryptWalletBackupPayload(
     salt,
     WALLET_BACKUP_KDF_ITERATIONS
   );
-  const ciphertext = aesGcmEncrypt(key, iv, ENCODER.encode(JSON.stringify(backup)));
+  const ciphertext = aesGcmEncrypt(key, iv, ENCODER.encode(JSON.stringify(backup, (_key, value) => typeof value === "bigint" ? { __big_int__: value.toString() } : value)));
   return {
-    version: 2,
+    version: backup.accountVault ? 3 : 2,
     kind: "xian-wallet-backup",
     encryption: {
       algorithm: "AES-256-GCM",
@@ -180,7 +181,9 @@ export async function decryptWalletBackup(
     throw new Error("invalid password");
   }
   try {
-    return assertPlainWalletBackup(JSON.parse(DECODER.decode(plaintext)));
+    const payload = assertPlainWalletBackup(JSON.parse(DECODER.decode(plaintext), (_key, value) => value && typeof value === "object" && Object.keys(value).length === 1 && typeof value.__big_int__ === "string" ? BigInt(value.__big_int__) : value));
+    if ((backup.version === 3) !== Boolean(payload.accountVault)) throw new Error("wallet backup version does not match account custody data");
+    return payload;
   } catch {
     throw new Error("invalid wallet backup");
   }

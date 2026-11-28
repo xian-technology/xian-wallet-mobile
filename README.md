@@ -228,3 +228,9 @@ npm run ios
 - [`../xian-wallet-browser/README.md`](../xian-wallet-browser/README.md) — browser wallet product workspace
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — mobile wallet component boundaries and runtime flow
 - [docs/BACKLOG.md](docs/BACKLOG.md) — repo-local follow-ups
+
+## Hybrid Xian accounts
+
+In Settings, Account security can create a native hybrid account, enroll an eligible existing address, rotate keys, or recover using an offline master backup. Save the master file and reopen it before submission. Fund the displayed native address for the transition fee on metered networks. Check the status on the selected chain and activate the confirmed account. Keep the master offline. An active credential can spend funds and the master can also replace the active signer.
+
+Receive verifies the selected address against the committed account policy before showing its QR code. On a strict network, create or restore and activate a hybrid account before accepting payments. Use the address displayed during native creation only to prefund registration.

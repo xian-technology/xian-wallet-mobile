@@ -1,4 +1,5 @@
-import React, { useState } from "react";
+import React, { useCallback, useState } from "react";
+import { useFocusEffect } from "@react-navigation/native";
 import { View, Text, StyleSheet, TouchableOpacity } from "react-native";
 import { Feather } from "@expo/vector-icons";
 import * as Clipboard from "expo-clipboard";
@@ -7,13 +8,36 @@ import { colors } from "../theme/colors";
 import { useWallet } from "../lib/wallet-context";
 
 export function ReceiveScreen() {
-  const { state, showToast } = useWallet();
+  const { state, showToast, controller } = useWallet();
   const [copied, setCopied] = useState(false);
-  const address = state.publicKey ?? "";
+  const [checked, setChecked] = useState<{ key: string; address?: string; error?: string }>();
+  const key = JSON.stringify([state.unlocked, state.rpcUrl, state.activeNetworkId, state.publicKey]);
 
+  useFocusEffect(useCallback(() => {
+    let current = true;
+    setChecked(undefined);
+    if (controller && state.unlocked) {
+      controller.accountSecurity({ action: "receive" }).then(address => {
+        if (current && typeof address === "string" && address === state.publicKey)
+          setChecked({ key, address });
+      }).catch((error: Error) => {
+        if (current) setChecked({ key, error: error.message });
+      });
+    }
+    return () => { current = false; };
+  }, [controller, key, state.publicKey, state.unlocked]));
+
+  const address = checked?.key === key ? checked.address : undefined;
   const handleCopy = async () => {
-    if (!address) return;
-    await Clipboard.setStringAsync(address);
+    if (!address || !controller) return;
+    try {
+      if (await controller.accountSecurity({ action: "receive" }) !== address)
+        throw new Error("Wallet changed while checking the receive address.");
+      await Clipboard.setStringAsync(address);
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "Receive address unavailable.", "danger");
+      return;
+    }
     setCopied(true);
     showToast("Address copied.", "success");
     setTimeout(() => setCopied(false), 2000);
@@ -24,7 +48,8 @@ export function ReceiveScreen() {
       <View style={[styles.container, styles.emptyState]}>
         <Feather name="lock" size={32} color={colors.muted} />
         <Text style={styles.heading}>No address available</Text>
-        <Text style={styles.sub}>Unlock your wallet to view your receive address.</Text>
+        <Text style={styles.sub}>{!state.unlocked ? "Unlock your wallet to view your receive address." :
+          (checked?.key === key && checked.error) || "Checking your account on the selected network."}</Text>
       </View>
     );
   }

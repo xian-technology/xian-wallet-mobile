@@ -409,6 +409,7 @@ async function executeXianRequest(
       if (isUnsafeMessageToSign(message)) {
         throw new Error("refusing to sign a transaction-like payload as a plain message");
       }
+      await rpc.assertLegacyMessageSigning(state.publicKey);
       return signer.signMessage(
         createXianMessageSigningPayload({
           account: state.publicKey,

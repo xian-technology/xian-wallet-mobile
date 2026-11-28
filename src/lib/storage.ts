@@ -85,6 +85,8 @@ export interface StoredWalletEncryption {
 }
 
 export interface StoredWalletState {
+  encryptedAccountVault?: string;
+  accountVaultRevision?: number;
   publicKey: string;
   encryptedPrivateKey: string;
   encryptedMnemonic?: string;
@@ -185,14 +187,17 @@ export async function loadWalletState(): Promise<StoredWalletState | null> {
 const walletStateWrites = new OperationQueue();
 
 export async function saveWalletState(state: StoredWalletState): Promise<void> {
-  const serialized = JSON.stringify(state);
+
   const encryption = JSON.stringify(state.walletEncryption);
   await walletStateWrites.run(async () => {
     const current = await loadWalletState();
     if (!current || JSON.stringify(current.walletEncryption) !== encryption) {
       throw new Error("wallet changed before saving; reload and retry");
     }
-    await AsyncStorage.setItem(WALLET_STATE_KEY, serialized);
+    const next = (current.accountVaultRevision ?? 0) > (state.accountVaultRevision ?? 0)
+      ? { ...state, encryptedAccountVault: current.encryptedAccountVault, accountVaultRevision: current.accountVaultRevision }
+      : state;
+    await AsyncStorage.setItem(WALLET_STATE_KEY, JSON.stringify(next));
   });
 }
 

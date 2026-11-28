@@ -2,6 +2,19 @@ import { afterEach, describe, expect, it, jest } from "@jest/globals";
 import { XianRpcClient } from "../rpc-client";
 import { rpcClientForState } from "../network-client";
 
+jest.mock("../wallet-controller", () => {
+  const { Ed25519Signer } = jest.requireActual<typeof import("@xian-tech/client")>("@xian-tech/client");
+  return {
+    loadUnlockedWalletMaterial: async () => {
+      const privateKey = "11".repeat(32);
+      return { privateKey, state: { publicKey: new Ed25519Signer(privateKey).address } };
+    },
+    signWalletTransaction: (client: import("@xian-tech/client").XianClient, key: string,
+                            tx: import("@xian-tech/client").XianUnsignedTransaction) =>
+      client.signTx(tx, new Ed25519Signer(key))
+  };
+});
+
 describe("mobile automatic nonce ownership", () => {
   const originalFetch = global.fetch;
   afterEach(() => { global.fetch = originalFetch; });

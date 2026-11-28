@@ -108,6 +108,7 @@ jest.mock("../rpc-client", () => ({
     async getChainId() {
       return MOCK_CHAIN_ID;
     }
+    async assertLegacyMessageSigning() {}
     async signingChainId() {
       return mockSigningChainId();
     }
