@@ -10,7 +10,6 @@ import {
   TextInput,
 } from "react-native";
 import { Feather } from "@expo/vector-icons";
-import * as Clipboard from "expo-clipboard";
 import { colors } from "../theme/colors";
 import { useWallet } from "../lib/wallet-context";
 import {
@@ -293,7 +292,7 @@ export function HomeScreen({ navigation }: HomeTabScreenProps<"Home">) {
         refreshControl={managing ? undefined : <RefreshControl refreshing={refreshing} onRefresh={doRefresh} tintColor={colors.accent} colors={[colors.accent]} progressBackgroundColor={colors.bg2} />}
       >
         {activeAcct && <Text style={styles.acctLabel}>{activeAcct.name}</Text>}
-        <TouchableOpacity style={styles.addrPill} onPress={async () => { lightTap(); await Clipboard.setStringAsync(address); showToast("Address copied.", "success"); }}>
+        <TouchableOpacity style={styles.addrPill} onPress={() => { lightTap(); navigation.navigate("Receive"); }}>
           <Text style={styles.addrText}>{truncAddr(address)}</Text>
         </TouchableOpacity>
 

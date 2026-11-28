@@ -644,7 +644,7 @@ export function createWalletController() {
   }
 
   return {
-    async accountSecurity(input: { action: "begin" | "export" | "verify" | "submit" | "status" | "retry" | "restore" | "activate" | "archive"; operation?: AccountOperation; role?: AccountKeyRole; file?: string; password?: string; sender?: string }): Promise<unknown> {
+    async accountSecurity(input: { action: "begin" | "export" | "verify" | "submit" | "status" | "retry" | "restore" | "activate" | "archive" | "receive"; operation?: AccountOperation; role?: AccountKeyRole; file?: string; password?: string; sender?: string }): Promise<unknown> {
       if (accountBusy) throw new Error("account operation in progress");
       accountBusy = true;
       return accountOperations.run(async () => { try {
@@ -670,6 +670,16 @@ export function createWalletController() {
           if (generation !== sessionGeneration || !latest || latest.sessionKey !== material.sessionKey || accountContext(latest.state) !== accountContext(state)) throw new Error("wallet locked or changed during account operation");
           accountDraft = { context: accountContext(state), draft, operation, authority: operation === "create" ? undefined : authority };
           return { sender: draft.active.sender, ready: false };
+        }
+        if (input.action === "receive") {
+          const status = await vault.reconcile(state.publicKey);
+          if (status === "legacy") await vault.assertLegacyMessageSigning(state.publicKey);
+          if (status !== "active" && (status !== "legacy" || getPublicKey(material.privateKey) !== state.publicKey))
+            throw new Error("Activate a registered hybrid account in Account security before receiving funds.");
+          const latest = await loadUnlockedWalletMaterial();
+          if (generation !== sessionGeneration || !latest || latest.sessionKey !== material.sessionKey || accountContext(latest.state) !== accountContext(state))
+            throw new Error("wallet changed while checking the receive address");
+          return state.publicKey;
         }
         if (input.action === "status") return { sender, status: await vault.reconcile(sender) };
         if (input.action === "retry") return vault.retry(sender);

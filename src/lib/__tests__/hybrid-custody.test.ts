@@ -299,6 +299,7 @@ it("registers a strict native account and restores its durable sender after lock
   try {
     const controller = createWalletController();
     await controller.createWallet({ password: "wallet-password", privateKey: VALID_PRIVATE_KEY });
+    await expect(controller.accountSecurity({ action: "receive" })).rejects.toThrow(/registered hybrid account/);
     const { sender } = await controller.accountSecurity({ action: "begin", operation: "create" }) as { sender: string };
     expect(sender).toMatch(/^[0-9a-f]{64}$/);
     const password = "master-test-password";
@@ -309,6 +310,7 @@ it("registers a strict native account and restores its durable sender after lock
     await controller.lock();
     await controller.unlock("wallet-password");
     expect((await loadUnlockedWalletMaterial())?.state.publicKey).toBe(sender);
+    await expect(controller.accountSecurity({ action: "receive" })).resolves.toBe(sender);
   } finally {
     jest.restoreAllMocks();
   }
