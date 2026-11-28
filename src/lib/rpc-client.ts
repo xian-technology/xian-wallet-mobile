@@ -1,10 +1,10 @@
+import { loadUnlockedWalletMaterial, mobileAccountVault, signWalletTransaction } from "./wallet-controller";
 /**
  * Mobile RPC wrapper built on top of the shared Xian JS client.
  * Custom methods remain only for endpoints that are not yet modeled there.
  */
 import {
   chiToSupply as chiForEstimate,
-  Ed25519Signer,
   fixedValueText,
   type SimulateRequest,
   type TransactionReceipt,
@@ -390,11 +390,19 @@ export class XianRpcClient {
     });
   }
 
+  async assertLegacyMessageSigning(sender: string): Promise<void> {
+    this.assertTransportAllowed();
+    const material = await loadUnlockedWalletMaterial();
+    if (!material || material.state.publicKey !== sender) throw new Error("wallet account changed");
+    await mobileAccountVault(material, this.client).assertLegacyMessageSigning(sender);
+  }
+
   async signTransaction(
     privateKey: string,
     tx: XianUnsignedTransaction
   ): Promise<XianSignedTransaction> {
-    return this.client.signTx(tx, new Ed25519Signer(privateKey));
+    this.assertTransportAllowed();
+    return signWalletTransaction(this.client, privateKey, tx);
   }
 
   async broadcastSignedTransaction(
@@ -450,8 +458,17 @@ export class XianRpcClient {
     if (requestedChainId !== undefined && requestedChainId !== chainId) {
       throw new ChainMismatchError(chainId, requestedChainId);
     }
-    const signer = new Ed25519Signer(privateKey);
-    return this.client.sendTx({ ...request, chainId, sender: signer.address, signer });
+    const material = await loadUnlockedWalletMaterial();
+    if (!material || material.privateKey !== privateKey) throw new Error("wallet is locked");
+    const sender = material.state.publicKey;
+    return this.client.sendTx({
+      ...request, chainId, sender,
+      signer: {
+        getAddress: () => sender,
+        signMessage: () => { throw new Error("transaction required"); },
+        signTransaction: tx => this.signTransaction(privateKey, tx)
+      }
+    });
   }
 
   /** The receipt of an admitted transaction, or null when none arrives in time. */

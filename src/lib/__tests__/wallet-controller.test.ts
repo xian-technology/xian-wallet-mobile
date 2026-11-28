@@ -145,6 +145,8 @@ jest.mock("@xian-tech/client", () => ({
         .slice(0, 64);
     }
   },
+  encodeRuntime: (v: unknown) => JSON.stringify(v),
+  decodeRuntime: (v: string) => JSON.parse(v),
   isValidEd25519Key: (value: string) => /^[0-9a-f]{64}$/.test(value),
   shieldedSyncHintFromViewingPrivateKey: () => "0xsync"
 }));

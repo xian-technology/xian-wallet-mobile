@@ -1,3 +1,4 @@
+import { AccountVault, MasterAccountTransitionDraft, XianClient, canonicalAccountJson, decodeRuntime, readAccountCredential, parseAccountVault, type AccountBackup, type AccountKeyRole, type AccountOperation, type XianUnsignedTransaction } from "@xian-tech/client";
 /**
  * Mobile wallet controller — portable business logic.
  * This keeps wallet storage semantics aligned with wallet-core while using
@@ -340,6 +341,7 @@ function reencryptWalletState(
     ...state,
     walletEncryption: material.walletEncryption,
     encryptedPrivateKey: reencrypt(state.encryptedPrivateKey),
+    encryptedAccountVault: state.encryptedAccountVault ? reencrypt(state.encryptedAccountVault) : undefined,
     encryptedMnemonic: state.encryptedMnemonic ? reencrypt(state.encryptedMnemonic) : undefined,
     accounts: state.accounts?.map(account => ({
       ...account,
@@ -358,6 +360,53 @@ export interface UnlockedWalletMaterial {
   mnemonic?: string;
   sessionKey: string;
   expiresAt: number;
+}
+
+async function validateAccountIdentity(state: StoredWalletState, privateKey: string, sessionKey: string): Promise<void> {
+  if (getPublicKey(privateKey) === state.publicKey) return;
+  const vault = state.encryptedAccountVault ? parseAccountVault(decodeRuntime(decryptWithKey(state.encryptedAccountVault, sessionKeyBytes(sessionKey)), "xian_vm_v1")) : null;
+  if (!vault || ![...vault.active, ...(vault.retained ?? []), ...vault.pending.map(p => p.candidate)].some(b => b.sender === state.publicKey && b.secret.ed25519_seed === privateKey)) throw new Error("private key does not match stored account");
+}
+
+function accountContext(state: StoredWalletState): string {
+  return JSON.stringify([state.walletEncryption, state.publicKey, state.activeNetworkId, state.rpcUrl]);
+}
+export function mobileAccountVault(material: UnlockedWalletMaterial, client: XianClient): AccountVault {
+  const generation = sessionGeneration;
+  const assertContext = async () => {
+    const [state, session] = await Promise.all([store.loadState(), store.loadUnlockedSession()]);
+    if (generation !== sessionGeneration || !state || !session || session.expiresAt <= Date.now() ||
+        session.sessionKey !== material.sessionKey || session.publicKey !== material.state.publicKey ||
+        accountContext(state) !== accountContext(material.state))
+      throw new Error("wallet locked or changed during account operation");
+    return state;
+  };
+  return new AccountVault({
+    load: async () => {
+      const state = await assertContext();
+      return state.encryptedAccountVault ? parseAccountVault(decodeRuntime(decryptWithKey(state.encryptedAccountVault, sessionKeyBytes(material.sessionKey)), "xian_vm_v1")) : null;
+    },
+    save: async vault => {
+      const encryptedAccountVault = encryptWithKey(canonicalAccountJson(vault), sessionKeyBytes(material.sessionKey));
+      const state = await assertContext();
+      await store.saveState({ ...state, encryptedAccountVault, accountVaultRevision: (state.accountVaultRevision ?? 0) + 1 });
+    }
+  }, {
+    getChainId: () => client.getChainId(),
+    getNonce: sender => client.getNonce(sender),
+    getState: (contract, variable, keys) => client.getState(contract, variable, keys),
+    broadcastTx: async tx => { await assertContext(); return client.broadcastTx(tx); }
+  });
+}
+
+const accountOperations = new OperationQueue();
+
+export async function signWalletTransaction(client: XianClient, privateKey: string, tx: XianUnsignedTransaction) {
+  return accountOperations.run(async () => {
+    const material = await loadUnlockedWalletMaterial();
+    if (!material || material.privateKey !== privateKey || material.state.publicKey !== tx.payload.sender) throw new Error("wallet locked or selected account changed");
+    return mobileAccountVault(material, client).sign(tx, new Ed25519Signer(privateKey));
+  });
 }
 
 // Shared across controller instances so a lock invalidates every pending reader.
@@ -380,9 +429,7 @@ async function decryptUnlockedWalletMaterial(
     throw new Error("unlocked session belongs to a different account");
   }
   const privateKey = await decryptPrivateKeyWithSessionKey(state.encryptedPrivateKey, session.sessionKey);
-  if (getPublicKey(privateKey) !== state.publicKey) {
-    throw new Error("unlocked session does not match stored wallet");
-  }
+  await validateAccountIdentity(state, privateKey, session.sessionKey);
   const mnemonic = state.encryptedMnemonic
     ? await decryptMnemonicWithSessionKey(state.encryptedMnemonic, session.sessionKey)
     : undefined;
@@ -416,11 +463,13 @@ export async function loadUnlockedWalletMaterial(): Promise<UnlockedWalletMateri
 }
 
 export function createWalletController() {
+  let accountDraft: { context: string; draft: MasterAccountTransitionDraft; operation: AccountOperation; authority?: string | AccountBackup } | null = null;
+  let accountBusy = false;
   let unlockedPrivateKey: string | null = null;
   let unlockedMnemonic: string | null = null;
   let unlockedSessionKey: string | null = null;
 
-  async function persistSession(): Promise<void> {
+  async function persistSession(publicKey: string): Promise<void> {
     if (!unlockedPrivateKey || !unlockedSessionKey) {
       throw new Error("cannot persist a locked wallet session");
     }
@@ -435,7 +484,7 @@ export function createWalletController() {
       if (!isCurrent()) throw new Error("wallet locked or changed during session save");
       await store.saveUnlockedSession({
         version: 2,
-        publicKey: getPublicKey(privateKey),
+        publicKey,
         sessionKey,
         expiresAt: Date.now() + SESSION_TIMEOUT_MS
       });
@@ -463,6 +512,7 @@ export function createWalletController() {
 
   async function clearSession(): Promise<void> {
     sessionGeneration++;
+    accountDraft = null;
     unlockedPrivateKey = null;
     unlockedMnemonic = null;
     unlockedSessionKey = null;
@@ -509,9 +559,7 @@ export function createWalletController() {
       sessionKey
     );
 
-    if (getPublicKey(privateKey) !== state.publicKey) {
-      throw new Error("decrypted key does not match stored wallet");
-    }
+    await validateAccountIdentity(state, privateKey, sessionKey);
 
     let mnemonic: string | null = null;
     if (state.encryptedMnemonic) {
@@ -531,7 +579,7 @@ export function createWalletController() {
     unlockedPrivateKey = privateKey;
     unlockedSessionKey = sessionKey;
     unlockedMnemonic = mnemonic;
-    await persistSession();
+    await persistSession(state.publicKey);
   }
 
   function storedShieldedWalletSnapshots(
@@ -596,6 +644,74 @@ export function createWalletController() {
   }
 
   return {
+    async accountSecurity(input: { action: "begin" | "export" | "verify" | "submit" | "status" | "retry" | "restore" | "activate" | "archive"; operation?: AccountOperation; role?: AccountKeyRole; file?: string; password?: string; sender?: string }): Promise<unknown> {
+      if (accountBusy) throw new Error("account operation in progress");
+      accountBusy = true;
+      return accountOperations.run(async () => { try {
+        const generation = sessionGeneration;
+        const material = await loadUnlockedWalletMaterial();
+        if (!material) throw new Error("wallet is locked");
+        const state = material.state;
+        const preset = state.networkPresets.find(p => p.id === state.activeNetworkId);
+        assertRpcTransportAllowed(state.rpcUrl, preset?.allowInsecureHttp);
+        const client = new XianClient({ rpcUrl: state.rpcUrl });
+        const vault = mobileAccountVault(material, client), sender = input.sender || state.publicKey;
+        if (input.action === "begin") {
+          const operation = input.operation ?? "enroll";
+          if (operation === "enroll" && sender !== state.publicKey) throw new Error("enrollment must use the exact selected account address");
+          let authority: string | AccountBackup = material.privateKey;
+          if (operation === "recover") authority = await readAccountCredential(input.file ?? "", input.password ?? "", "recovery");
+          if (operation === "rotate") authority = await vault.active(sender);
+          const target = typeof authority === "string" ? sender : authority.sender;
+          if (typeof authority !== "string" && authority.chain_id !== await client.getChainId()) throw new Error("backup belongs to another chain");
+          if (typeof authority !== "string" && (authority.role !== (operation === "recover" ? "recovery" : "active") || canonicalAccountJson(authority.record) !== canonicalAccountJson(await vault.record(target)))) throw new Error("backup is not the current authority for this account");
+          const draft = operation === "create" ? await vault.beginCreate() : await vault.begin(target, operation);
+          const latest = await loadUnlockedWalletMaterial();
+          if (generation !== sessionGeneration || !latest || latest.sessionKey !== material.sessionKey || accountContext(latest.state) !== accountContext(state)) throw new Error("wallet locked or changed during account operation");
+          accountDraft = { context: accountContext(state), draft, operation, authority: operation === "create" ? undefined : authority };
+          return { sender: draft.active.sender, ready: false };
+        }
+        if (input.action === "status") return { sender, status: await vault.reconcile(sender) };
+        if (input.action === "retry") return vault.retry(sender);
+        if (input.action === "archive") { await vault.archivePending(sender); return { sender, status: "attempt archived; its keys are retained in case it commits later" }; }
+        if (input.action === "restore" || input.action === "activate") {
+          const backup = input.action === "restore" ? await readAccountCredential(input.file ?? "", input.password ?? "", "active") : await vault.active(sender);
+          if (input.action === "restore") await vault.importActive(backup);
+          const latest = (await store.loadState())!;
+          const accounts = latest.accounts ?? [];
+          let account = accounts.find(a => a.publicKey === backup.sender);
+          if (!account) { account = { index: Math.max(0, ...accounts.map(a => a.index)) + 1, name: "Recovered account", publicKey: backup.sender, encryptedPrivateKey: await encryptPrivateKeyWithSessionKey(backup.secret.ed25519_seed, material.sessionKey) }; accounts.push(account); }
+          const next = { ...latest, accounts, publicKey: account.publicKey, encryptedPrivateKey: account.encryptedPrivateKey, activeAccountIndex: account.index };
+          if (generation !== sessionGeneration || accountContext(latest) !== accountContext(state)) throw new Error("wallet locked or changed during account activation");
+          await store.saveState(next);
+          await store.clearBiometricSessionKey();
+          await unlockWithSessionKeyForState(next, material.sessionKey, generation);
+          return { sender: backup.sender, status: "active" };
+        }
+        const current = accountDraft;
+        if (!current) throw new Error("start a new transition; no transaction was submitted");
+        if (current.context !== accountContext(state)) throw new Error("wallet changed during backup verification; start a new transition");
+        if (current.draft.active.chain_id !== await client.getChainId()) throw new Error("network changed during backup verification");
+        const assertDraftContext = async () => {
+          const latest = await loadUnlockedWalletMaterial();
+          if (generation !== sessionGeneration || accountDraft !== current || !latest ||
+              latest.sessionKey !== material.sessionKey || accountContext(latest.state) !== current.context)
+            throw new Error("wallet locked or changed during master backup operation");
+        };
+        if (input.action === "export") {
+          const file = await current.draft.exportMasterBackup(input.password ?? "");
+          await assertDraftContext();
+          return file;
+        }
+        if (input.action === "verify") {
+          await current.draft.verifyMasterBackup(input.file ?? "", input.password ?? "");
+          await assertDraftContext();
+          return { ready: current.draft.ready };
+        }
+        if (input.action === "submit") { try { return await vault.submit(current.draft, current.operation, current.authority); } finally { accountDraft = null; } }
+        throw new Error("unsupported account action");
+      } finally { accountBusy = false; } });
+    },
     async createWallet(opts: {
       password: string;
       mnemonic?: string;
@@ -711,7 +827,7 @@ export function createWalletController() {
       unlockedPrivateKey = privateKey;
       unlockedMnemonic = mnemonic ?? null;
       unlockedSessionKey = sessionKey;
-      await persistSession();
+      await persistSession(state.publicKey);
 
       return { mnemonic };
     },
@@ -725,9 +841,7 @@ export function createWalletController() {
       const originalState = JSON.stringify(state);
       let sessionKey = await sessionKeyForState(state, password);
       const privateKey = await decryptPrivateKeyWithSessionKey(state.encryptedPrivateKey, sessionKey);
-      if (getPublicKey(privateKey) !== state.publicKey) {
-        throw new Error("decrypted key does not match stored wallet");
-      }
+      await validateAccountIdentity(state, privateKey, sessionKey);
       if (state.walletEncryption.iterations < WALLET_STATE_KDF_ITERATIONS) {
         const material = await createWalletSessionKey(password);
         const nextState = reencryptWalletState(state, sessionKey, material);
@@ -828,7 +942,7 @@ export function createWalletController() {
       await store.saveState(state);
 
       unlockedPrivateKey = privateKey;
-      await persistSession();
+      await persistSession(state.publicKey);
     },
 
     async switchAccount(index: number): Promise<void> {
@@ -843,13 +957,13 @@ export function createWalletController() {
       }
 
       if (unlockedMnemonic) {
-        const privateKey = await derivePrivateKeyFromMnemonic(unlockedMnemonic, index);
+        const privateKey = await decryptPrivateKeyWithSessionKey(target.encryptedPrivateKey, unlockedSessionKey!);
         unlockedPrivateKey = privateKey;
         state.publicKey = target.publicKey;
         state.encryptedPrivateKey = target.encryptedPrivateKey;
         state.activeAccountIndex = index;
         await store.saveState(state);
-        await persistSession();
+        await persistSession(state.publicKey);
       } else {
         state.publicKey = target.publicKey;
         state.encryptedPrivateKey = target.encryptedPrivateKey;
@@ -897,12 +1011,10 @@ export function createWalletController() {
         state.activeAccountIndex = primary.index;
 
         if (unlockedMnemonic && unlockedSessionKey) {
-          const privateKey = await derivePrivateKeyFromMnemonic(
-            unlockedMnemonic,
-            primary.index
-          );
+          const privateKey = await decryptPrivateKeyWithSessionKey(primary.encryptedPrivateKey, unlockedSessionKey);
           unlockedPrivateKey = privateKey;
-          await persistSession();
+          await store.saveState(state);
+          await persistSession(state.publicKey);
         } else if (unlockedPrivateKey) {
           await clearSession();
         }
@@ -940,10 +1052,8 @@ export function createWalletController() {
       const backup: WalletBackupPayload = {
         version: 1,
         type: state.seedSource,
-        accounts: (state.accounts ?? []).map((account) => ({
-          index: account.index,
-          name: account.name
-        })),
+        accounts: await Promise.all((state.accounts ?? []).map(async account => ({ index: account.index, name: account.name, publicKey: account.publicKey, privateKey: await decryptPrivateKeyWithSessionKey(account.encryptedPrivateKey, sessionKey) }))),
+        accountVault: state.encryptedAccountVault ? parseAccountVault(decodeRuntime(decryptWithKey(state.encryptedAccountVault, sessionKeyBytes(sessionKey)), "xian_vm_v1")) : undefined,
         activeAccountIndex: state.activeAccountIndex ?? 0,
         activeNetworkId: state.activeNetworkId,
         networkPresets: state.networkPresets.filter((preset) => !preset.builtin),
@@ -1004,16 +1114,18 @@ export function createWalletController() {
         throw new Error("backup must contain at least one account");
       }
 
+      const encryptedAccountVault = decryptedBackup.accountVault ? encryptWithKey(canonicalAccountJson(parseAccountVault(decryptedBackup.accountVault)), sessionKeyBytes(sessionKey)) : undefined;
       const accounts: StoredWalletState["accounts"] = [];
       const privateKeysByIndex = new Map<number, string>();
       for (const entry of accountEntries) {
-        const key = mnemonic
+        const key = entry.privateKey ?? (mnemonic
           ? await derivePrivateKeyFromMnemonic(mnemonic, entry.index)
-          : primaryKey;
+          : primaryKey);
+        await validateAccountIdentity({ publicKey: entry.publicKey ?? getPublicKey(key), encryptedAccountVault } as StoredWalletState, key, sessionKey);
         privateKeysByIndex.set(entry.index, key);
         accounts.push({
           index: entry.index,
-          publicKey: getPublicKey(key),
+          publicKey: entry.publicKey ?? getPublicKey(key),
           encryptedPrivateKey: await encryptPrivateKeyWithSessionKey(
             key,
             sessionKey
@@ -1072,6 +1184,7 @@ export function createWalletController() {
       await store.replaceState({
         publicKey: activeAccount.publicKey,
         encryptedPrivateKey: activeAccount.encryptedPrivateKey,
+        encryptedAccountVault,
         encryptedMnemonic,
         walletEncryption,
         seedSource: decryptedBackup.type,
@@ -1093,7 +1206,7 @@ export function createWalletController() {
       unlockedPrivateKey = activePrivateKey;
       unlockedMnemonic = mnemonic ?? null;
       unlockedSessionKey = sessionKey;
-      await persistSession();
+      await persistSession(activeAccount.publicKey);
     },
 
     async saveShieldedWalletSnapshot(
