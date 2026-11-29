@@ -132,7 +132,12 @@ jest.mock("../crypto-polyfill", () => ({
   }
 }));
 
-import { XianClient, importAccountMaster, MasterAccountTransitionDraft } from "@xian-tech/client";
+jest.mock("@xian-tech/client", () => {
+  const sdk = jest.requireActual<typeof import("@xian-tech/client")>("@xian-tech/client");
+  return { ...sdk, parseAccountVault: jest.fn(sdk.parseAccountVault) };
+});
+
+import { XianClient, importAccountMaster, MasterAccountTransitionDraft, parseAccountVault } from "@xian-tech/client";
 import {
   createWalletController,
   loadUnlockedWalletMaterial,
@@ -300,6 +305,7 @@ it("registers a strict native account and restores its durable sender after lock
     const controller = createWalletController();
     await controller.createWallet({ password: "wallet-password", privateKey: VALID_PRIVATE_KEY });
     await expect(controller.accountSecurity({ action: "receive" })).rejects.toThrow(/registered hybrid account/);
+    const otherAccountKey = mockStoredState!.encryptedPrivateKey;
     const { sender } = await controller.accountSecurity({ action: "begin", operation: "create" }) as { sender: string };
     expect(sender).toMatch(/^[0-9a-f]{64}$/);
     const password = "master-test-password";
@@ -310,7 +316,37 @@ it("registers a strict native account and restores its durable sender after lock
     await controller.lock();
     await controller.unlock("wallet-password");
     expect((await loadUnlockedWalletMaterial())?.state.publicKey).toBe(sender);
+    const validations = jest.mocked(parseAccountVault);
+    validations.mockClear();
+    expect((await loadUnlockedWalletMaterial())?.state.publicKey).toBe(sender);
+    expect(validations.mock.calls.length).toBe(0);
     await expect(controller.accountSecurity({ action: "receive" })).resolves.toBe(sender);
+    const signingKey = mockStoredState!.encryptedPrivateKey;
+    mockStoredState!.encryptedPrivateKey = otherAccountKey;
+    expect(await loadUnlockedWalletMaterial()).toBeNull();
+    mockStoredState!.encryptedPrivateKey = signingKey;
+    await controller.unlock("wallet-password");
+    validations.mockClear();
+    expect((await loadUnlockedWalletMaterial())?.state.publicKey).toBe(sender);
+    expect(validations.mock.calls.length).toBe(1);
+    const vault = mockStoredState!.encryptedAccountVault!;
+    mockStoredState!.encryptedAccountVault = vault.slice(1);
+    expect(await loadUnlockedWalletMaterial()).toBeNull();
+    expect(mockStoredSession).toBeNull();
+    mockStoredState!.encryptedAccountVault = vault;
+    await controller.unlock("wallet-password");
+    await controller.lock();
+    expect(await loadUnlockedWalletMaterial()).toBeNull();
+    await controller.unlock("wallet-password");
+    const deadline = mockStoredSession!.expiresAt;
+    const clock = jest.spyOn(Date, "now");
+    const sdk = jest.requireActual<typeof import("@xian-tech/client")>("@xian-tech/client");
+    validations.mockImplementationOnce(value => {
+      const checked = sdk.parseAccountVault(value);
+      clock.mockReturnValue(deadline);
+      return checked;
+    });
+    expect(await loadUnlockedWalletMaterial()).toBeNull();
   } finally {
     jest.restoreAllMocks();
   }

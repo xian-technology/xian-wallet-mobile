@@ -409,9 +409,46 @@ let sessionGeneration = 0;
 export const privateSessionGeneration = () => sessionGeneration;
 const sessionOperations = new OperationQueue();
 
+// Only the result of a local identity check is reusable. Session, stored state,
+// signing authority and the actual transaction signature are checked afresh.
+let verifiedIdentity: {
+  sender: string;
+  encryptedPrivateKey: string;
+  encryptedAccountVault: string;
+  sessionFingerprint: string;
+} | undefined;
+
+async function validateStoredIdentity(
+  state: StoredWalletState,
+  privateKey: string,
+  session: StoredUnlockedSession,
+  generation: number
+): Promise<void> {
+  if (!state.encryptedAccountVault) {
+    return validateAccountIdentity(state, privateKey, session.sessionKey);
+  }
+  const sessionFingerprint = bytesToHex(sha256Digest(sessionKeyBytes(session.sessionKey)));
+  if (
+    verifiedIdentity?.sender === state.publicKey &&
+    verifiedIdentity.encryptedPrivateKey === state.encryptedPrivateKey &&
+    verifiedIdentity.encryptedAccountVault === state.encryptedAccountVault &&
+    verifiedIdentity.sessionFingerprint === sessionFingerprint
+  ) return;
+  await validateAccountIdentity(state, privateKey, session.sessionKey);
+  if (generation === sessionGeneration) {
+    verifiedIdentity = {
+      sender: state.publicKey,
+      encryptedPrivateKey: state.encryptedPrivateKey,
+      encryptedAccountVault: state.encryptedAccountVault,
+      sessionFingerprint
+    };
+  }
+}
+
 async function clearStoredSession(generation: number): Promise<void> {
   await sessionOperations.run(async () => {
     if (generation === sessionGeneration) {
+      verifiedIdentity = undefined;
       await store.clearUnlockedSession();
     }
   });
@@ -419,17 +456,22 @@ async function clearStoredSession(generation: number): Promise<void> {
 
 async function decryptUnlockedWalletMaterial(
   state: StoredWalletState,
-  session: StoredUnlockedSession
+  session: StoredUnlockedSession,
+  generation: number
 ): Promise<UnlockedWalletMaterial> {
   if (session.publicKey !== state.publicKey) {
     throw new Error("unlocked session belongs to a different account");
   }
   const privateKey = await decryptPrivateKeyWithSessionKey(state.encryptedPrivateKey, session.sessionKey);
-  await validateAccountIdentity(state, privateKey, session.sessionKey);
+  await validateStoredIdentity(state, privateKey, session, generation);
   const mnemonic = state.encryptedMnemonic
     ? await decryptMnemonicWithSessionKey(state.encryptedMnemonic, session.sessionKey)
     : undefined;
   return { state, privateKey, mnemonic, sessionKey: session.sessionKey, expiresAt: session.expiresAt };
+}
+
+function sessionIsLive(session: StoredUnlockedSession | null): session is StoredUnlockedSession {
+  return session !== null && session.expiresAt > Date.now();
 }
 
 export async function loadUnlockedWalletMaterial(): Promise<UnlockedWalletMaterial | null> {
@@ -441,7 +483,8 @@ export async function loadUnlockedWalletMaterial(): Promise<UnlockedWalletMateri
     store.loadUnlockedSession(),
   ]);
   if (generation !== sessionGeneration) return null;
-  if (!state || !session || session.expiresAt <= Date.now()) {
+  if (!state || !sessionIsLive(session)) {
+    verifiedIdentity = undefined;
     if (session) {
       await clearStoredSession(generation);
     }
@@ -449,8 +492,12 @@ export async function loadUnlockedWalletMaterial(): Promise<UnlockedWalletMateri
   }
 
   try {
-    const material = await decryptUnlockedWalletMaterial(state, session);
+    const material = await decryptUnlockedWalletMaterial(state, session, generation);
     if (generation !== sessionGeneration) return null;
+    if (!sessionIsLive(session)) {
+      verifiedIdentity = undefined;
+      return null;
+    }
     return material;
   } catch {
     await clearStoredSession(generation);
@@ -508,6 +555,7 @@ export function createWalletController() {
 
   async function clearSession(): Promise<void> {
     sessionGeneration++;
+    verifiedIdentity = undefined;
     accountDraft = null;
     unlockedPrivateKey = null;
     unlockedMnemonic = null;
