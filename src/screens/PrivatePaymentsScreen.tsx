@@ -382,9 +382,22 @@ export function PrivatePaymentsScreen() {
               }
               value={recipient}
               onChangeText={setRecipient}
+              style={styles.recipient}
               multiline
               autoCapitalize="none"
               autoCorrect={false}
+            />
+          )}
+          {(op === "transfer" || op === "deposit") && (
+            <Button
+              title="Paste private invoice"
+              variant="ghost"
+              disabled={busy}
+              onPress={() =>
+                void Clipboard.getStringAsync().then(setRecipient).catch(() =>
+                  setMessage("Could not paste the private invoice."),
+                )
+              }
             />
           )}
           <Input
@@ -403,7 +416,9 @@ export function PrivatePaymentsScreen() {
             {[
               `Action: ${review.op}`,
               `Amount: ${review.amount} atomic XIAN units`,
-              `Destination: ${review.recipient || "Your private wallet"}`,
+              ...(review.recipient.startsWith("xmi1:")
+                ? []
+                : [`Destination: ${review.recipient || "Your private wallet"}`]),
               `Fee payer: ${review.sender}`,
               `Maximum chi: ${review.chi}`,
               `Chain: ${review.scope.chain_id}`,
@@ -411,6 +426,14 @@ export function PrivatePaymentsScreen() {
               `Finalized source height: ${review.height}`,
             ].join("\n")}
           </Text>
+          {review.recipient.startsWith("xmi1:") && (
+            <>
+              <Text style={styles.text}>Destination invoice</Text>
+              <ScrollView style={styles.invoiceReview} nestedScrollEnabled>
+                <Text selectable style={styles.text}>{review.recipient}</Text>
+              </ScrollView>
+            </>
+          )}
           <Button
             title="Confirm and submit"
             disabled={busy}
@@ -437,5 +460,7 @@ const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: colors.bg0 },
   content: { padding: 16, gap: 12 },
   text: { color: colors.fg },
+  recipient: { maxHeight: 100 },
+  invoiceReview: { maxHeight: 96 },
   actions: { flexDirection: "row", gap: 5, flexWrap: "wrap" },
 });

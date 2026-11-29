@@ -1,4 +1,5 @@
 import React from "react";
+import * as Clipboard from "expo-clipboard";
 import { render, fireEvent, waitFor } from "@testing-library/react-native";
 import { PrivatePaymentsScreen } from "../PrivatePaymentsScreen";
 
@@ -18,6 +19,7 @@ jest.mock("../../lib/wallet-context", () => ({
 jest.mock("../../private/PrivateEngine", () => ({ PrivateEngine: () => null }));
 jest.mock("expo-document-picker", () => ({ getDocumentAsync: jest.fn() }));
 jest.mock("expo-sharing", () => ({ shareAsync: jest.fn() }));
+jest.mock("expo-clipboard", () => ({ getStringAsync: jest.fn() }));
 
 it("hides spending actions until a validating network is enabled", async () => {
   mockRun.mockResolvedValue({ configured: false, exists: false });
@@ -99,4 +101,26 @@ it("reopens a pending approved transaction after restart and reports failed exec
   );
   await screen.findByText(/Failed on chain/);
   await screen.findByText("Review payment");
+});
+
+it("pastes and displays the full private invoice together with the confirmation", async () => {
+  const invoice = "xmi1:" + "a".repeat(12864);
+  jest.mocked(Clipboard.getStringAsync).mockResolvedValue(invoice);
+  mockRun.mockImplementation(async (input) => {
+    if (input.action === "status") return { configured: true, exists: true };
+    return { review: { ...input.intent, id: "pay", height: "26", sender: "payer",
+      scope: { chain_id: "local", pool_id: "pool" } } };
+  });
+  const screen = await render(<PrivatePaymentsScreen />);
+  await fireEvent.press(await screen.findByText("Pay"));
+  await fireEvent.press(screen.getByText("Paste private invoice"));
+  await waitFor(() =>
+    expect(screen.getByLabelText("Recipient’s private invoice").props.value).toBe(invoice),
+  );
+  await fireEvent.changeText(screen.getByLabelText("Amount in XIAN"), "1");
+  await fireEvent.changeText(screen.getByLabelText("Maximum fee budget in chi"), "450");
+  await fireEvent.press(screen.getByText("Review payment"));
+  expect(await screen.findByText(invoice)).toBeTruthy();
+  expect(screen.getByText("Confirm and submit")).toBeTruthy();
+  expect(screen.getByText(/Maximum chi: 450/)).toBeTruthy();
 });
