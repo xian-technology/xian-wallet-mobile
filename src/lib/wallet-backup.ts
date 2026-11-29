@@ -16,6 +16,7 @@ export const WALLET_BACKUP_KDF_ITERATIONS = WALLET_KDF_ITERATIONS;
 export const MIN_WALLET_BACKUP_KDF_ITERATIONS = MIN_WALLET_KDF_ITERATIONS;
 
 export interface WalletBackupPayload {
+  privateProfiles?: import("@xian-tech/client/matrict-product").StoredPrivateProfile[];
   accountVault?: import("@xian-tech/client").AccountVaultState;
   version: 1;
   type: "privateKey" | "mnemonic";

@@ -1,3 +1,4 @@
+import {parsePrivateProfiles} from "@xian-tech/client/matrict-product";
 import { AccountVault, MasterAccountTransitionDraft, XianClient, canonicalAccountJson, decodeRuntime, readAccountCredential, parseAccountVault, type AccountBackup, type AccountKeyRole, type AccountOperation, type XianUnsignedTransaction } from "@xian-tech/client";
 /**
  * Mobile wallet controller — portable business logic.
@@ -9,7 +10,8 @@ import { wordlist } from "@scure/bip39/wordlists/english.js";
 import {
   Ed25519Signer,
   isValidEd25519Key,
-  shieldedSyncHintFromViewingPrivateKey,
+  archivedShieldedSyncHint,
+  sameArchivedShieldedOwner,
 } from "@xian-tech/client";
 
 import {
@@ -48,7 +50,7 @@ const store = createMobileStore();
 interface ParsedShieldedWalletSnapshot {
   normalizedSnapshot: string;
   assetId: string;
-  syncHint: string;
+  syncHint: string | null;
   noteCount: number;
   commitmentCount: number;
   lastScannedIndex: number;
@@ -116,14 +118,7 @@ function parseShieldedWalletSnapshot(
   if (typeof record.owner_secret !== "string" || record.owner_secret.length === 0) {
     throw new Error("shielded wallet snapshot must contain owner_secret");
   }
-  if (
-    typeof record.viewing_private_key !== "string" ||
-    record.viewing_private_key.length === 0
-  ) {
-    throw new Error(
-      "shielded wallet snapshot must contain viewing_private_key"
-    );
-  }
+  const syncHint = archivedShieldedSyncHint(record);
 
   const notes = record.notes ?? [];
   if (!Array.isArray(notes)) {
@@ -148,7 +143,7 @@ function parseShieldedWalletSnapshot(
   return {
     normalizedSnapshot: JSON.stringify(record),
     assetId,
-    syncHint: shieldedSyncHintFromViewingPrivateKey(record.viewing_private_key),
+    syncHint,
     noteCount: notes.length,
     commitmentCount: commitments.length,
     lastScannedIndex,
@@ -411,6 +406,7 @@ export async function signWalletTransaction(client: XianClient, privateKey: stri
 
 // Shared across controller instances so a lock invalidates every pending reader.
 let sessionGeneration = 0;
+export const privateSessionGeneration = () => sessionGeneration;
 const sessionOperations = new OperationQueue();
 
 async function clearStoredSession(generation: number): Promise<void> {
@@ -1060,6 +1056,7 @@ export function createWalletController() {
       }
 
       const backup: WalletBackupPayload = {
+        privateProfiles: state.privateProfiles,
         version: 1,
         type: state.seedSource,
         accounts: await Promise.all((state.accounts ?? []).map(async account => ({ index: account.index, name: account.name, publicKey: account.publicKey, privateKey: await decryptPrivateKeyWithSessionKey(account.encryptedPrivateKey, sessionKey) }))),
@@ -1207,6 +1204,7 @@ export function createWalletController() {
         networkPresets,
         watchedAssets,
         assetNetworkStates: decryptedBackup.assetNetworkStates,
+        privateProfiles: parsePrivateProfiles(decryptedBackup.privateProfiles),
         trustedDappPolicies: [],
         shieldedWalletSnapshots,
         connectedOrigins: [],
@@ -1232,10 +1230,15 @@ export function createWalletController() {
       }
       const parsed = parseShieldedWalletSnapshot(stateSnapshot);
       const resolvedLabel = trimOptionalString(label) ?? parsed.assetId;
-      const existing = storedShieldedWalletSnapshots(state).find(
-        (record) =>
-          record.assetId === parsed.assetId && record.label === resolvedLabel
-      );
+      let existing: StoredShieldedWalletSnapshot | undefined;
+      for (const record of storedShieldedWalletSnapshots(state)) {
+        if (record.assetId !== parsed.assetId || record.label !== resolvedLabel) continue;
+        const previous = decryptWithKey(record.encryptedStateSnapshot, sessionKeyBytes(unlockedSessionKey));
+        if (sameArchivedShieldedOwner(previous, parsed.normalizedSnapshot)) {
+          existing = record;
+          break;
+        }
+      }
       const nextRecord: StoredShieldedWalletSnapshot = {
         id: existing?.id ?? globalThis.crypto.randomUUID(),
         label: resolvedLabel,

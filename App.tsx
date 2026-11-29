@@ -23,6 +23,7 @@ import { TokenDetailScreen } from "./src/screens/TokenDetailScreen";
 import { NetworksScreen } from "./src/screens/NetworksScreen";
 import { AdvancedTxScreen } from "./src/screens/AdvancedTxScreen";
 import { AppsScreen } from "./src/screens/AppsScreen";
+import {PrivatePaymentsScreen} from "./src/screens/PrivatePaymentsScreen";
 import { ActivityScreen } from "./src/screens/ActivityScreen";
 import { NetworkBadge } from "./src/components/NetworkBadge";
 import { lightTap } from "./src/lib/haptics";
@@ -150,6 +151,7 @@ function AppNavigator() {
         component={HomeTabs}
         options={{ headerShown: false }}
       />
+      <Stack.Screen name="PrivatePayments" component={PrivatePaymentsScreen} options={{title:"Private XIAN"}}/>
       <Stack.Screen name="Send" component={SendScreen} />
       <Stack.Screen name="Trade" component={TradeScreen} options={{ title: "Swap" }} />
       <Stack.Screen name="Receive" component={ReceiveScreen} />

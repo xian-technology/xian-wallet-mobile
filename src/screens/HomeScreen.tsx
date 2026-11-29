@@ -240,6 +240,10 @@ export function HomeScreen({ navigation }: HomeTabScreenProps<"Home">) {
 
   const quickActions = (
     <View style={styles.actions}>
+      <TouchableOpacity style={styles.actionBtn} onPress={()=>{lightTap();navigation.navigate("PrivatePayments");}}>
+        <Feather name="shield" size={20} color={colors.accent}/>
+        <Text style={{color:colors.fg}}>Private XIAN</Text>
+      </TouchableOpacity>
       <TouchableOpacity style={styles.actionBtn} onPress={() => { lightTap(); navigation.navigate("Send"); }}>
         <View style={styles.actionCircle}><Feather name="arrow-up" size={22} color={colors.accent} /></View>
         {!prefs.hideQuickActionLabels && <Text style={styles.actionLabel}>Send</Text>}

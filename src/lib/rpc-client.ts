@@ -405,6 +405,8 @@ export class XianRpcClient {
     return signWalletTransaction(this.client, privateKey, tx);
   }
 
+  async getPrivateReceipt(hash:string) { this.assertTransportAllowed(); return this.client.getTx(hash); }
+
   async broadcastSignedTransaction(
     tx: XianSignedTransaction,
     options?: {
@@ -440,6 +442,7 @@ export class XianRpcClient {
 
   /** Automatic calls use the SDK's serialized release/quarantine nonce lifecycle. */
   async sendCall(opts: {
+    onPreparedTransaction?:(prepared:import("@xian-tech/client").PreparedTransaction)=>Promise<void>;
     privateKey: string;
     contract: string;
     function: string;

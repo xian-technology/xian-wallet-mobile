@@ -1,6 +1,6 @@
 {
   "name": "xian-wallet-mobile",
-  "version": "0.4.2",
+  "version": "0.5.0",
   "main": "index.ts",
   "scripts": {
     "start": "expo start",
@@ -12,6 +12,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@expo/dom-webview": "57.0.1",
     "@expo/vector-icons": "^15.1.1",
     "@noble/ciphers": "^2.2.0",
     "@noble/hashes": "^2.2.0",
@@ -57,6 +58,7 @@
     "@testing-library/react-native": "^14.0.1",
     "@types/jest": "^29.5.14",
     "@types/react": "~19.2.14",
+    "esbuild": "0.28.1",
     "jest": "~29.7.0",
     "jest-expo": "~57.0.1",
     "react-test-renderer": "19.2.7",

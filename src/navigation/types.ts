@@ -15,6 +15,7 @@ export type RootStackParamList = {
   Main: undefined;
   Send: { token?: string } | undefined;
   Trade: undefined;
+  PrivatePayments: undefined;
   Receive: undefined;
   TokenDetail: { contract: string };
   Networks: undefined;

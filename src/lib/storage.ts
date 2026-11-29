@@ -1,3 +1,4 @@
+import type {StoredPrivateProfile} from "@xian-tech/client/matrict-product";
 import { OperationQueue } from "./operation-queue";
 /**
  * Mobile storage adapter that implements the WalletControllerStore interface.
@@ -56,7 +57,7 @@ export interface StoredShieldedWalletSnapshot {
   id: string;
   label: string;
   assetId: string;
-  syncHint: string;
+  syncHint: string | null;
   encryptedStateSnapshot: string;
   noteCount: number;
   commitmentCount: number;
@@ -68,7 +69,7 @@ export interface ShieldedWalletSnapshotSummary {
   id: string;
   label: string;
   assetId: string;
-  syncHint: string;
+  syncHint: string | null;
   noteCount: number;
   commitmentCount: number;
   lastScannedIndex: number;
@@ -85,6 +86,8 @@ export interface StoredWalletEncryption {
 }
 
 export interface StoredWalletState {
+  privateProfiles?:StoredPrivateProfile[];
+  privateRevision?:number;
   encryptedAccountVault?: string;
   accountVaultRevision?: number;
   publicKey: string;
@@ -197,7 +200,9 @@ export async function saveWalletState(state: StoredWalletState): Promise<void> {
     const next = (current.accountVaultRevision ?? 0) > (state.accountVaultRevision ?? 0)
       ? { ...state, encryptedAccountVault: current.encryptedAccountVault, accountVaultRevision: current.accountVaultRevision }
       : state;
-    await AsyncStorage.setItem(WALLET_STATE_KEY, JSON.stringify(next));
+    const preserved=(current.privateRevision??0)>(next.privateRevision??0)
+      ? {...next,privateRevision:current.privateRevision,privateProfiles:current.privateProfiles} : next;
+    await AsyncStorage.setItem(WALLET_STATE_KEY, JSON.stringify(preserved));
   });
 }
 

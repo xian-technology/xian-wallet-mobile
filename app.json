@@ -3,7 +3,7 @@
     "name": "Xian Wallet",
     "slug": "xian-wallet-mobile",
     "scheme": "xianwallet",
-    "version": "0.4.2",
+    "version": "0.5.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
@@ -15,7 +15,7 @@
     },
     "ios": {
       "supportsTablet": false,
-      "buildNumber": "5",
+      "buildNumber": "6",
       "bundleIdentifier": "org.xian.wallet.mobile",
       "entitlements": {
         "keychain-access-groups": [

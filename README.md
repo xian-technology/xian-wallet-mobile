@@ -2,8 +2,8 @@
 
 `xian-wallet-mobile` is the official mobile wallet app for Xian. It is an
 Expo / React Native app (Android first, iOS supported) that talks to Xian
-nodes through `@xian-tech/client`, signs transactions locally with
-Ed25519, and stores secrets in the platform secure store.
+nodes through `@xian-tech/client`. Hybrid accounts sign locally with Ed25519 and
+ML-DSA-65. The platform secure store protects the wallet session key.
 
 This repo is the *mobile product*. It depends on the `xian-js` SDK
 workspace as a sibling checkout. The browser wallet product lives in the
@@ -12,6 +12,8 @@ sibling [`xian-wallet-browser`](../xian-wallet-browser) repo.
 Transfers and contract calls target `xian_vm_v2`. Enter exact amounts as decimal
 text. The trade screen uses the SDK's fixed-point quotes, compares balances
 and allowances exactly, and displays the minimum amount included in the swap.
+
+Open **Home → Private XIAN** to enable the native pool with an explicitly trusted validating-node profile. The wallet proves locally, supports encrypted offline recovery, and submits reviewed transactions through the selected account. Before a first deposit, approve the exact public XIAN allowance for the pool. See the [private wallet workflow](../xian-docs-web/tools/xian-wallet-mobile.md#private-xian).
 
 ## Product Shape
 

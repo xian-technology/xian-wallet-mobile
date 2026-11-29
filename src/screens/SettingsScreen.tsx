@@ -533,9 +533,10 @@ export function SettingsScreen({ navigation }: HomeTabScreenProps<"Settings">) {
 
   const handleCheckShieldedSnapshotHistory = async (
     snapshotId: string,
-    syncHint: string,
+    syncHint: string | null,
     afterNoteIndex: number
   ) => {
+    if (syncHint === null) return;
     setShieldedHistory((prev) => ({
       ...prev,
       [snapshotId]: { loading: true }
@@ -901,18 +902,22 @@ export function SettingsScreen({ navigation }: HomeTabScreenProps<"Settings">) {
                   ) : null}
                 </View>
                 <View style={styles.snapshotActions}>
-                  <TouchableOpacity
-                    style={styles.actionPill}
-                    onPress={() =>
-                      handleCheckShieldedSnapshotHistory(
-                        snapshot.id,
-                        snapshot.syncHint,
-                        snapshot.lastScannedIndex
-                      )
-                    }
-                  >
-                    <Text style={styles.actionPillText}>Check</Text>
-                  </TouchableOpacity>
+                  {snapshot.syncHint === null ? (
+                    <Text style={styles.snapshotHistoryInfo}>History requires a full output scan.</Text>
+                  ) : (
+                    <TouchableOpacity
+                      style={styles.actionPill}
+                      onPress={() =>
+                        handleCheckShieldedSnapshotHistory(
+                          snapshot.id,
+                          snapshot.syncHint,
+                          snapshot.lastScannedIndex
+                        )
+                      }
+                    >
+                      <Text style={styles.actionPillText}>Check</Text>
+                    </TouchableOpacity>
+                  )}
                   <TouchableOpacity
                     style={styles.actionPill}
                     onPress={() => handleExportShieldedSnapshot(snapshot.id)}
