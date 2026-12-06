@@ -9,7 +9,6 @@ import {
   type SimulateRequest,
   type TransactionReceipt,
   type TransactionSubmission,
-  type XianShieldedWalletHistoryResult,
   XianClient
 } from "@xian-tech/client";
 import type {
@@ -243,21 +242,6 @@ export class XianRpcClient {
   }> {
     this.assertTransportAllowed();
     return this.client.getTokenMetadata(contract);
-  }
-
-  async getShieldedWalletHistory(
-    syncHint: string,
-    options?: {
-      limit?: number;
-      afterNoteIndex?: number;
-    }
-  ): Promise<XianShieldedWalletHistoryResult> {
-    this.assertTransportAllowed();
-    return this.client.getShieldedWalletHistory(syncHint, {
-      kind: "sync_hint",
-      limit: options?.limit,
-      afterNoteIndex: options?.afterNoteIndex,
-    });
   }
 
   async getBalance(

@@ -8,15 +8,6 @@ import type {
 
 const VALID_PRIVATE_KEY = "11".repeat(32);
 const VALID_MNEMONIC = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
-const SHIELDED_STATE_SNAPSHOT = JSON.stringify({
-  asset_id: "con_private",
-  owner_secret: "0x" + "22".repeat(32),
-  viewing_private_key: "33".repeat(32),
-  notes: [],
-  commitments: [],
-  last_scanned_index: 0,
-});
-
 let mockStoredState: StoredWalletState | null = null;
 let mockStoredSession: StoredUnlockedSession | null = null;
 let mockStoredBiometricSession: StoredBiometricSessionKey | null = null;
@@ -148,9 +139,6 @@ jest.mock("@xian-tech/client", () => ({
   encodeRuntime: (v: unknown) => JSON.stringify(v),
   decodeRuntime: (v: string) => JSON.parse(v),
   isValidEd25519Key: (value: string) => /^[0-9a-f]{64}$/.test(value),
-  sameArchivedShieldedOwner: (left: string, right: string) => left === right,
-  archivedShieldedSyncHint: (record: { delivery_version?: number }) =>
-    record.delivery_version === 3 ? null : "0xsync"
 }));
 
 const { __mockStore: mockStore } = jest.requireMock("../storage") as {
@@ -461,93 +449,6 @@ describe("wallet-controller", () => {
     );
   });
 
-  it.each([
-    ["indexed", SHIELDED_STATE_SNAPSHOT],
-    ["full-scan", JSON.stringify({
-      asset_id: "0x" + "01".repeat(32),
-      chain_id: "local",
-      owner_secret: "0x" + "00".repeat(31) + "01",
-      delivery_version: 3,
-      ml_kem_768_seed: "27".repeat(64),
-      commitments: [],
-      notes: []
-    })]
-  ])("restores a %s shielded snapshot through an encrypted wallet backup", async (mode, snapshot) => {
-    const controller = createWalletController();
-
-    await controller.createWallet({
-      password: "secret123",
-      privateKey: VALID_PRIVATE_KEY
-    });
-
-    await controller.saveShieldedWalletSnapshot(
-      snapshot,
-      "Treasury shielded"
-    );
-    expect(mockStoredState?.shieldedWalletSnapshots).toEqual([
-      expect.objectContaining({
-        label: "Treasury shielded",
-        assetId: JSON.parse(snapshot).asset_id,
-        syncHint: mode === "full-scan" ? null : expect.any(String),
-        noteCount: 0,
-        commitmentCount: 0
-      })
-    ]);
-
-    const backup = await controller.exportWallet("backup-pass");
-    expect(backup.version).toBe(2);
-    if (backup.version === 2) {
-      expect(backup.encryption.iterations).toBe(WALLET_BACKUP_KDF_ITERATIONS);
-    }
-    expect(JSON.stringify(backup)).not.toContain(VALID_PRIVATE_KEY);
-    expect(JSON.stringify(backup)).not.toContain(snapshot);
-    await expect(decryptWalletBackup(backup, "wrong-pass")).rejects.toThrow(
-      "invalid password"
-    );
-
-    const decryptedBackup = await decryptWalletBackup(backup, "backup-pass");
-    expect(decryptedBackup.shieldedStateSnapshots).toEqual([
-      {
-        label: "Treasury shielded",
-        stateSnapshot: JSON.stringify(JSON.parse(snapshot))
-      }
-    ]);
-
-    mockStoredState = null;
-    mockStoredSession = null;
-
-    await controller.importWalletBackup(backup, "backup-pass");
-
-    expect((mockStoredState as StoredWalletState | null)?.shieldedWalletSnapshots).toEqual([
-      expect.objectContaining({
-        label: "Treasury shielded",
-        assetId: JSON.parse(snapshot).asset_id,
-        syncHint: mode === "full-scan" ? null : expect.any(String)
-      })
-    ]);
-    expect((mockStoredState as StoredWalletState | null)?.walletEncryption).toMatchObject({
-      version: 1,
-      algorithm: "PBKDF2-SHA256",
-      iterations: WALLET_STATE_KDF_ITERATIONS,
-      salt: expect.any(String)
-    });
-
-    const snapshotId = (mockStoredState as StoredWalletState | null)?.shieldedWalletSnapshots?.[0]?.id;
-    expect(snapshotId).toEqual(expect.any(String));
-
-    const exportedSnapshot = await controller.exportShieldedWalletSnapshot(
-      snapshotId as string,
-      "restored123"
-    );
-    expect(exportedSnapshot).toEqual({
-      label: "Treasury shielded",
-      stateSnapshot: JSON.stringify(JSON.parse(snapshot))
-    });
-
-    await controller.removeShieldedWalletSnapshot(snapshotId as string);
-    expect((mockStoredState as StoredWalletState | null)?.shieldedWalletSnapshots).toEqual([]);
-  });
-
   it("requires explicit opt-in for remote HTTP RPC URLs", async () => {
     const controller = createWalletController();
 
@@ -657,6 +558,22 @@ describe("portable backup encryption parameters", () => {
     } finally {
       derive.mockRestore();
     }
+  });
+
+  it("rejects an archived snapshot backup before replacing the current wallet", async () => {
+    const controller = createWalletController();
+    await controller.createWallet({ password: "wallet-password", privateKey: VALID_PRIVATE_KEY });
+    const before = mockStoredState;
+    const { encryptWalletBackupPayload } = require("../wallet-backup");
+    const backup = await encryptWalletBackupPayload({
+      version: 1,
+      type: "privateKey",
+      privateKey: "22".repeat(32),
+      shieldedStateSnapshots: [{ label: "Archive", stateSnapshot: "{}" }],
+    }, "backup-password");
+
+    await expect(controller.importWalletBackup(backup, "backup-password")).rejects.toThrow("invalid wallet backup");
+    expect(mockStoredState).toBe(before);
   });
 
   it.each([600_000, 2_000_000])("imports a valid version-2 backup at %s iterations", async (iterations) => {

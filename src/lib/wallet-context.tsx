@@ -10,7 +10,6 @@ import React, {
 import {
   type StoredWalletState,
   type Contact,
-  type ShieldedWalletSnapshotSummary,
   loadWalletState,
   loadContacts,
   saveContacts,
@@ -60,7 +59,6 @@ export interface WalletState {
   assetBalances: Record<string, string | null>;
   balancesLoading: boolean;
   contacts: Contact[];
-  shieldedWalletSnapshots: ShieldedWalletSnapshotSummary[];
 }
 
 export interface ActivityRefreshRequest {
@@ -122,7 +120,6 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     assetBalances: {},
     balancesLoading: false,
     contacts: [],
-    shieldedWalletSnapshots: [],
   });
 
   const [controller, setController] = useState<WalletContextValue["controller"]>(null);
@@ -261,9 +258,6 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       assetNetworkStates: walletState?.assetNetworkStates ?? {},
       trustedDappPolicies: walletState?.trustedDappPolicies ?? [],
       contacts,
-      shieldedWalletSnapshots: [...(walletState?.shieldedWalletSnapshots ?? [])].sort((left, right) =>
-        right.updatedAt.localeCompare(left.updatedAt)
-      ),
     }));
   }, [hydrateWatchedAssetIcons]);
 

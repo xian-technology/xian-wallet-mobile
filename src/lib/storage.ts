@@ -53,29 +53,6 @@ export interface AssetNetworkState {
 
 export type AssetNetworkStates = Record<string, Record<string, AssetNetworkState>>;
 
-export interface StoredShieldedWalletSnapshot {
-  id: string;
-  label: string;
-  assetId: string;
-  syncHint: string | null;
-  encryptedStateSnapshot: string;
-  noteCount: number;
-  commitmentCount: number;
-  lastScannedIndex: number;
-  updatedAt: string;
-}
-
-export interface ShieldedWalletSnapshotSummary {
-  id: string;
-  label: string;
-  assetId: string;
-  syncHint: string | null;
-  noteCount: number;
-  commitmentCount: number;
-  lastScannedIndex: number;
-  updatedAt: string;
-}
-
 // Stored wallet state written to AsyncStorage. Secret material is encrypted
 // with the versioned walletEncryption parameters before persistence.
 export interface StoredWalletEncryption {
@@ -126,7 +103,6 @@ export interface StoredWalletState {
   }>;
   assetNetworkStates?: AssetNetworkStates;
   trustedDappPolicies?: XianDappPolicy[];
-  shieldedWalletSnapshots?: StoredShieldedWalletSnapshot[];
   connectedOrigins: string[];
   createdAt: string;
 }

@@ -29,34 +29,6 @@ import { lightTap } from "../lib/haptics";
 import { getBiometricStatus, type BiometricStatus } from "../lib/biometrics";
 import type { HomeTabScreenProps } from "../navigation/types";
 
-function formatJsonText(value: string): string {
-  try {
-    return JSON.stringify(JSON.parse(value), null, 2);
-  } catch {
-    return value;
-  }
-}
-
-function sanitizeFilename(value: string): string {
-  const sanitized = value.trim().toLowerCase().replace(/[^a-z0-9._-]+/g, "-");
-  return sanitized.length > 0 ? sanitized : "backup";
-}
-
-interface ShieldedHistoryViewState {
-  loading?: boolean;
-  error?: string;
-  available?: boolean;
-  hasNewerIndexedHistory?: boolean;
-  items?: Array<{
-    noteIndex: number | bigint | null;
-    action: string | null;
-    function: string | null;
-    commitment: string | null;
-    createdAt: string | null;
-    hasPayload: boolean;
-  }>;
-}
-
 interface ConfirmDialogState {
   title: string;
   message: string;
@@ -64,10 +36,8 @@ interface ConfirmDialogState {
   onConfirm: () => Promise<void>;
 }
 
-type TextDialogKind = "walletImport" | "shieldedImport";
 
 interface TextDialogState {
-  kind: TextDialogKind;
   title: string;
   message: string;
   placeholder: string;
@@ -82,7 +52,7 @@ interface ExportDialogState {
 }
 
 export function SettingsScreen({ navigation }: HomeTabScreenProps<"Settings">) {
-  const { state, refresh, controller, rpc, showToast, setContacts, prefs, updatePrefs } = useWallet();
+  const { state, refresh, controller, showToast, setContacts, prefs, updatePrefs } = useWallet();
   const [secretPassword, setSecretPassword] = useState("");
   const [revealedSeed, setRevealedSeed] = useState<string | null>(null);
   const [revealedKey, setRevealedKey] = useState<string | null>(null);
@@ -99,7 +69,6 @@ export function SettingsScreen({ navigation }: HomeTabScreenProps<"Settings">) {
   const [netDashboardUrl, setNetDashboardUrl] = useState("");
   const [netChainId, setNetChainId] = useState("");
   const [netAllowInsecureHttp, setNetAllowInsecureHttp] = useState(false);
-  const [shieldedHistory, setShieldedHistory] = useState<Record<string, ShieldedHistoryViewState>>({});
   const [confirmDialog, setConfirmDialog] = useState<ConfirmDialogState | null>(null);
   const [confirmLoading, setConfirmLoading] = useState(false);
   const [textDialog, setTextDialog] = useState<TextDialogState | null>(null);
@@ -167,32 +136,17 @@ export function SettingsScreen({ navigation }: HomeTabScreenProps<"Settings">) {
     await refresh();
   };
 
-  const importShieldedSnapshotJson = async (json: string) => {
-    if (!controller) return;
-    await controller.saveShieldedWalletSnapshot(json);
-    showToast("Shielded snapshot stored.", "success");
-    await refresh();
-  };
-
   const submitTextDialog = async () => {
     if (!textDialog) return;
     const json = textDialog.value.trim();
     if (!json) return;
     setTextDialogLoading(true);
     try {
-      if (textDialog.kind === "walletImport") {
-        await importWalletBackupJson(json);
-      } else {
-        await importShieldedSnapshotJson(json);
-      }
+      await importWalletBackupJson(json);
       setTextDialog(null);
     } catch (e) {
       showToast(
-        e instanceof Error
-          ? e.message
-          : textDialog.kind === "walletImport"
-            ? "Import failed"
-            : "Shielded snapshot import failed",
+        e instanceof Error ? e.message : "Import failed",
         "danger"
       );
     } finally {
@@ -200,8 +154,8 @@ export function SettingsScreen({ navigation }: HomeTabScreenProps<"Settings">) {
     }
   };
 
-  const importJsonFromFile = async (kind: TextDialogKind) => {
-    if (kind === "walletImport" && !backupPassword) {
+  const importJsonFromFile = async () => {
+    if (!backupPassword) {
       showToast("Enter a password first.", "warning");
       return;
     }
@@ -213,18 +167,10 @@ export function SettingsScreen({ navigation }: HomeTabScreenProps<"Settings">) {
         showToast("Selected file is empty.", "warning");
         return;
       }
-      if (kind === "walletImport") {
-        await importWalletBackupJson(json);
-      } else {
-        await importShieldedSnapshotJson(json);
-      }
+      await importWalletBackupJson(json);
     } catch (e) {
       showToast(
-        e instanceof Error
-          ? e.message
-          : kind === "walletImport"
-            ? "Import failed"
-            : "Shielded snapshot import failed",
+        e instanceof Error ? e.message : "Import failed",
         "danger"
       );
     }
@@ -460,113 +406,11 @@ export function SettingsScreen({ navigation }: HomeTabScreenProps<"Settings">) {
       return;
     }
     setTextDialog({
-      kind: "walletImport",
       title: "Import Backup",
       message: "Paste the encrypted wallet backup JSON.",
       placeholder: "Paste backup JSON",
       value: "",
     });
-  };
-
-  const handleImportShieldedSnapshot = async () => {
-    if (!controller) return;
-    setTextDialog({
-      kind: "shieldedImport",
-      title: "Import Shielded Snapshot",
-      message: "Paste ShieldedWallet.to_json() output.",
-      placeholder: "Paste state_snapshot JSON",
-      value: "",
-    });
-  };
-
-  const handleExportShieldedSnapshot = async (snapshotId: string) => {
-    if (!controller || !backupPassword) {
-      showToast("Enter your backup password first.", "warning");
-      return;
-    }
-    try {
-      const payload = await controller.exportShieldedWalletSnapshot(
-        snapshotId,
-        backupPassword
-      );
-      setExportDialog({
-        title: `${payload.label} Shielded Snapshot`,
-        message: "Copy this shielded state_snapshot JSON and store it somewhere safe.",
-        value: formatJsonText(payload.stateSnapshot),
-        filename: `xian-shielded-state-${sanitizeFilename(payload.label)}-${new Date().toISOString().slice(0, 10)}.json`,
-      });
-    } catch (e) {
-      showToast(
-        e instanceof Error ? e.message : "Shielded snapshot export failed",
-        "danger"
-      );
-    }
-  };
-
-  const handleRemoveShieldedSnapshot = (snapshotId: string) => {
-    setConfirmDialog({
-      title: "Remove Shielded Snapshot",
-      message: "This removes the locally stored encrypted state_snapshot record from the wallet.",
-      confirmTitle: "Remove",
-      onConfirm: async () => {
-        if (!controller) return;
-        try {
-          await controller.removeShieldedWalletSnapshot(snapshotId);
-          showToast("Shielded snapshot removed.", "info");
-          await refresh();
-        } catch (e) {
-          showToast(
-            e instanceof Error ? e.message : "Shielded snapshot removal failed",
-            "danger"
-          );
-        }
-      },
-    });
-  };
-
-  const handleCheckShieldedSnapshotHistory = async (
-    snapshotId: string,
-    syncHint: string | null,
-    afterNoteIndex: number
-  ) => {
-    if (syncHint === null) return;
-    setShieldedHistory((prev) => ({
-      ...prev,
-      [snapshotId]: { loading: true }
-    }));
-    try {
-      const history = await rpc.getShieldedWalletHistory(syncHint, {
-        afterNoteIndex,
-        limit: 5,
-      });
-      setShieldedHistory((prev) => ({
-        ...prev,
-        [snapshotId]: {
-          loading: false,
-          available: history.available,
-          hasNewerIndexedHistory: history.items.length > 0,
-          items: history.items.map((item) => ({
-            noteIndex: item.noteIndex,
-            action: item.action,
-            function: item.function,
-            commitment: item.commitment,
-            createdAt: item.createdAt,
-            hasPayload: item.outputPayload != null && item.outputPayload !== "",
-          })),
-        }
-      }));
-    } catch (error) {
-      setShieldedHistory((prev) => ({
-        ...prev,
-        [snapshotId]: {
-          loading: false,
-          error:
-            error instanceof Error
-              ? error.message
-              : "Failed to load indexed shielded history.",
-        }
-      }));
-    }
   };
 
   const handleAddContact = async () => {
@@ -835,111 +679,8 @@ export function SettingsScreen({ navigation }: HomeTabScreenProps<"Settings">) {
           <Input label="Backup password" secureTextEntry value={backupPassword} onChangeText={setBackupPassword} placeholder="Backup password" />
           <Button title="Export" variant="secondary" onPress={handleExport} />
           <View style={styles.btnRow}>
-            <Button title="Import File" variant="secondary" onPress={() => importJsonFromFile("walletImport")} style={{ flex: 1 }} />
+            <Button title="Import File" variant="secondary" onPress={importJsonFromFile} style={{ flex: 1 }} />
             <Button title="Paste JSON" variant="secondary" onPress={handleImport} style={{ flex: 1 }} />
-          </View>
-          <Text style={styles.backupHint}>
-            Full wallet backups are encrypted and include any stored shielded state_snapshot records.
-          </Text>
-        </Card>
-
-        <Card
-          title="Shielded Snapshots"
-          subtitle="Encrypted xian-zk state_snapshot backups stored with this wallet."
-        >
-          {state.shieldedWalletSnapshots.length === 0 ? (
-            <Text style={styles.emptyText}>No shielded snapshots stored yet.</Text>
-          ) : (
-            state.shieldedWalletSnapshots.map((snapshot) => (
-              <View key={snapshot.id} style={styles.snapshotRow}>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.accountName}>{snapshot.label}</Text>
-                  <Text style={styles.accountAddr} numberOfLines={1}>
-                    {snapshot.assetId}
-                  </Text>
-                  <Text style={styles.snapshotMeta}>
-                    {snapshot.noteCount} notes · {snapshot.commitmentCount} commitments · scanned {snapshot.lastScannedIndex}
-                  </Text>
-                  <Text style={styles.snapshotHint}>
-                    Seed-only recovery still depends on indexed shielded history being available somewhere.
-                  </Text>
-                  {shieldedHistory[snapshot.id]?.loading ? (
-                    <Text style={styles.snapshotHistoryInfo}>
-                      Checking indexed history after note {snapshot.lastScannedIndex}...
-                    </Text>
-                  ) : shieldedHistory[snapshot.id]?.error ? (
-                    <Text style={styles.snapshotHistoryWarning}>
-                      {shieldedHistory[snapshot.id]?.error}
-                    </Text>
-                  ) : shieldedHistory[snapshot.id] ? (
-                    shieldedHistory[snapshot.id]?.available === false ? (
-                      <Text style={styles.snapshotHistoryWarning}>
-                        Indexed shielded history is not available from the current RPC/BDS path right now.
-                      </Text>
-                    ) : shieldedHistory[snapshot.id]?.hasNewerIndexedHistory ? (
-                      <View style={{ marginTop: 8 }}>
-                        <Text style={styles.snapshotHistoryWarning}>
-                          Indexed history shows newer notes after this snapshot. Refresh your shielded wallet state before spending.
-                        </Text>
-                        {shieldedHistory[snapshot.id]?.items?.map((item, index) => (
-                          <Text key={`${snapshot.id}-${index}`} style={styles.snapshotHistoryInfo}>
-                            {(item.action ?? item.function ?? "shielded output")} · note {String(item.noteIndex ?? "?")} · {item.hasPayload ? "payload present" : "payload missing"}
-                          </Text>
-                        ))}
-                      </View>
-                    ) : (
-                      <Text style={styles.snapshotHistoryInfo}>
-                        Indexed history is available and no newer notes were found after this snapshot.
-                      </Text>
-                    )
-                  ) : null}
-                </View>
-                <View style={styles.snapshotActions}>
-                  {snapshot.syncHint === null ? (
-                    <Text style={styles.snapshotHistoryInfo}>History requires a full output scan.</Text>
-                  ) : (
-                    <TouchableOpacity
-                      style={styles.actionPill}
-                      onPress={() =>
-                        handleCheckShieldedSnapshotHistory(
-                          snapshot.id,
-                          snapshot.syncHint,
-                          snapshot.lastScannedIndex
-                        )
-                      }
-                    >
-                      <Text style={styles.actionPillText}>Check</Text>
-                    </TouchableOpacity>
-                  )}
-                  <TouchableOpacity
-                    style={styles.actionPill}
-                    onPress={() => handleExportShieldedSnapshot(snapshot.id)}
-                  >
-                    <Text style={styles.actionPillText}>Export</Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity
-                    style={styles.actionPill}
-                    onPress={() => handleRemoveShieldedSnapshot(snapshot.id)}
-                  >
-                    <Feather name="trash-2" size={14} color={colors.danger} />
-                  </TouchableOpacity>
-                </View>
-              </View>
-            ))
-          )}
-          <View style={styles.btnRow}>
-            <Button
-              title="Import File"
-              variant="secondary"
-              onPress={() => importJsonFromFile("shieldedImport")}
-              style={{ flex: 1 }}
-            />
-            <Button
-              title="Paste JSON"
-              variant="secondary"
-              onPress={handleImportShieldedSnapshot}
-              style={{ flex: 1 }}
-            />
           </View>
         </Card>
 
@@ -1077,19 +818,6 @@ const styles = StyleSheet.create({
   activePill: { fontSize: 11, fontWeight: "600", color: colors.accent },
   accountAddr: { fontFamily: "monospace", fontSize: 11, color: colors.muted, marginTop: 2 },
   accountActions: { flexDirection: "row", gap: 12 },
-  snapshotActions: { flexDirection: "row", gap: 12 },
-  snapshotRow: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-    gap: 8,
-    paddingVertical: 8,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.line,
-  },
-  snapshotMeta: { fontSize: 11, color: colors.muted, marginTop: 4 },
-  snapshotHint: { fontSize: 11, color: colors.muted, marginTop: 6 },
-  snapshotHistoryInfo: { fontSize: 11, color: colors.muted, marginTop: 6 },
-  snapshotHistoryWarning: { fontSize: 11, color: colors.warning, marginTop: 6 },
   loadingOverlay: { alignItems: "center" as const, paddingVertical: 8 },
   actionPill: {
     paddingVertical: 4,
@@ -1101,8 +829,6 @@ const styles = StyleSheet.create({
   actionPillTextMuted: { fontSize: 14 },
   linkText: { fontSize: 12, color: colors.accent, fontWeight: "600" },
   mutedLink: { fontSize: 12, color: colors.muted, fontWeight: "600" },
-  backupHint: { fontSize: 12, color: colors.muted, marginTop: 8 },
-  emptyText: { fontSize: 13, color: colors.muted },
   dialogTextInput: {
     minHeight: 180,
     color: colors.fg,

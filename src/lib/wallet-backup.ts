@@ -1,6 +1,5 @@
 import {
   WALLET_KDF_ITERATIONS,
-  MIN_WALLET_KDF_ITERATIONS,
   assertWalletKdfIterations
 } from "./wallet-kdf";
 import type { AssetNetworkStates } from "./storage";
@@ -13,7 +12,6 @@ import {
 const ENCODER = new TextEncoder();
 const DECODER = new TextDecoder();
 export const WALLET_BACKUP_KDF_ITERATIONS = WALLET_KDF_ITERATIONS;
-export const MIN_WALLET_BACKUP_KDF_ITERATIONS = MIN_WALLET_KDF_ITERATIONS;
 
 export interface WalletBackupPayload {
   privateProfiles?: import("@xian-tech/client/matrict-product").StoredPrivateProfile[];
@@ -42,10 +40,6 @@ export interface WalletBackupPayload {
     decimals?: number;
   }>;
   assetNetworkStates?: AssetNetworkStates;
-  shieldedStateSnapshots?: Array<{
-    label: string;
-    stateSnapshot: string;
-  }>;
 }
 
 export interface EncryptedWalletBackup {
@@ -115,6 +109,9 @@ function isBackupEncryption(value: unknown): value is EncryptedWalletBackup["enc
 
 function assertPlainWalletBackup(value: unknown): WalletBackupPayload {
   if (!isRecord(value) || value.version !== 1 || typeof value.type !== "string") {
+    throw new Error("invalid wallet backup");
+  }
+  if ("shieldedStateSnapshots" in value) {
     throw new Error("invalid wallet backup");
   }
   if (value.type !== "mnemonic" && value.type !== "privateKey") {
