@@ -537,6 +537,10 @@ export function PrivatePaymentsScreen({
       )}
       {enabled && !editingPin && !exists && (
         <Card title="Set up private XIAN">
+          <Text style={styles.body}>
+            Choose a unique password of at least 12 characters for a new wallet.
+            To restore a backup, enter its original password.
+          </Text>
           {password}
           <Button
             title="Create private wallet"
