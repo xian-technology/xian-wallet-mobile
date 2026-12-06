@@ -12,7 +12,7 @@ import {
 } from "react-native";
 import * as Clipboard from "expo-clipboard";
 import Constants from "expo-constants";
-import * as DocumentPicker from "expo-document-picker";
+import { pickWalletBackup } from "../lib/pick-wallet-backup";
 import { File, Paths } from "expo-file-system";
 import * as Sharing from "expo-sharing";
 import { Feather } from "@expo/vector-icons";
@@ -206,16 +206,9 @@ export function SettingsScreen({ navigation }: HomeTabScreenProps<"Settings">) {
       return;
     }
     try {
-      const result = await DocumentPicker.getDocumentAsync({
-        type: "application/json",
-        copyToCacheDirectory: true,
-        multiple: false,
-      });
-      if (result.canceled) return;
-      const asset = result.assets[0];
-      if (!asset) return;
-      const file = new File(asset.uri);
-      const json = (await file.text()).trim();
+      const backupFile = await pickWalletBackup();
+      if (!backupFile) return;
+      const json = backupFile.contents.trim();
       if (!json) {
         showToast("Selected file is empty.", "warning");
         return;

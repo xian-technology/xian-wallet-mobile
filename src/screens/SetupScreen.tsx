@@ -1,7 +1,6 @@
 import React, { useState } from "react";
 import * as Clipboard from "expo-clipboard";
-import * as DocumentPicker from "expo-document-picker";
-import { File } from "expo-file-system";
+import { pickWalletBackup } from "../lib/pick-wallet-backup";
 import {
   View,
   Text,
@@ -98,23 +97,16 @@ export function SetupScreen() {
 
   const importBackupFile = async () => {
     try {
-      const result = await DocumentPicker.getDocumentAsync({
-        type: "application/json",
-        copyToCacheDirectory: true,
-        multiple: false,
-      });
-      if (result.canceled) return;
-      const asset = result.assets[0];
-      if (!asset) return;
-      const file = new File(asset.uri);
-      const json = (await file.text()).trim();
+      const backupFile = await pickWalletBackup();
+      if (!backupFile) return;
+      const json = backupFile.contents.trim();
       if (!json) {
         setError("Selected file is empty.");
         return;
       }
       parseWalletBackupJson(json);
       setBackupJson(json);
-      setBackupFileName(asset.name ?? "backup file");
+      setBackupFileName(backupFile.name ?? "backup file");
       setError(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Import failed");

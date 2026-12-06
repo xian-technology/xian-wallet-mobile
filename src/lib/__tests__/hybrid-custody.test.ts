@@ -137,7 +137,7 @@ jest.mock("@xian-tech/client", () => {
   return { ...sdk, parseAccountVault: jest.fn(sdk.parseAccountVault) };
 });
 
-import { XianClient, importAccountMaster, MasterAccountTransitionDraft, parseAccountVault } from "@xian-tech/client";
+import { XianClient, accountBackupFromMaster, encryptAccountBackup, importAccountMaster, MasterAccountTransitionDraft, parseAccountVault, verifyAccountAuthorization } from "@xian-tech/client";
 import {
   createWalletController,
   loadUnlockedWalletMaterial,
@@ -174,13 +174,18 @@ describe("mobile hybrid custody with real SDK cryptography", () => {
     const controller = createWalletController();
     await controller.createWallet({ password: "wallet-password", privateKey: VALID_PRIVATE_KEY });
     const sender = mockStoredState!.publicKey,
-      password = "";
+      password = "encrypted-master-test";
     await controller.accountSecurity({ action: "begin", operation: "enroll" });
+    await expect(controller.accountSecurity({ action: "export" })).rejects.toThrow(/password/i);
     const active = (await controller.accountSecurity({
       action: "export",
       role: "active",
       password
     })) as string;
+    expect(JSON.parse(active).kind).toBe("xian-account-master-encrypted");
+    const clearMaster = JSON.stringify(await importAccountMaster(active, password));
+    await expect(controller.accountSecurity({ action: "verify", file: clearMaster, password })).rejects.toThrow();
+    await expect(controller.accountSecurity({ action: "restore", file: clearMaster, password })).rejects.toThrow();
     const recovery = active; // One master restores either role.
     await controller.accountSecurity({ action: "verify", role: "active", file: active, password });
     expect(broadcast).not.toHaveBeenCalled();
@@ -212,12 +217,21 @@ describe("mobile hybrid custody with real SDK cryptography", () => {
     await fresh.unlock("fresh-password");
     expect((await loadUnlockedWalletMaterial())!.state.publicKey).toBe(sender);
     // Reconcile before locking: the next epoch must not orphan the local identity anchor.
-    await fresh.accountSecurity({ action: "begin", operation: "rotate" });
-    for (const role of ["active"] as const) {
-      const file = await fresh.accountSecurity({ action: "export", role, password }) as string;
-      await fresh.accountSecurity({ action: "verify", role, file, password });
-    }
+    const currentMaster = await importAccountMaster(nextActive, password);
+    await expect(fresh.accountSecurity({ action: "begin", operation: "rotate",
+      file: JSON.stringify(currentMaster), password })).rejects.toThrow(/encrypted/);
+    const activeOnly = await encryptAccountBackup(accountBackupFromMaster(currentMaster, "active"), password);
+    await expect(fresh.accountSecurity({ action: "begin", operation: "rotate", file: activeOnly, password })).rejects.toThrow(/role/);
+    await expect(fresh.accountSecurity({ action: "begin", operation: "rotate" })).rejects.toThrow(/recovery/);
+    await expect(fresh.accountSecurity({ action: "begin", operation: "rotate", file: recovery, password })).rejects.toThrow(/current/);
+    await fresh.accountSecurity({ action: "begin", operation: "rotate", file: nextActive, password });
+    const rotatedMaster = await fresh.accountSecurity({ action: "export", password }) as string;
+    await fresh.accountSecurity({ action: "verify", file: rotatedMaster, password });
     await fresh.accountSecurity({ action: "submit" });
+    const rotation = broadcast.mock.calls.at(-1)![0];
+    expect(verifyAccountAuthorization(currentMaster.record.recovery, currentMaster.record.epoch,
+      rotation.payload, rotation.metadata.auth!.signature, "authority")).toBe(true);
+
     await fresh.accountSecurity({ action: "status" });
     await fresh.lock();
     await fresh.unlock("fresh-password");
@@ -248,7 +262,7 @@ describe("mobile hybrid custody with real SDK cryptography", () => {
     expect(tx.metadata.tx_format).toBe("xian_account_v1");
     expect(tx.payload.sender).toBe(sender);
     expect((await importAccountMaster(nextActive, password)).sender).toBe(sender);
-    await restored.accountSecurity({ action: "begin", operation: "rotate" });
+    await restored.accountSecurity({ action: "begin", operation: "rotate", file: rotatedMaster, password });
     for (const role of ["active"] as const) {
       const file = await restored.accountSecurity({ action: "export", role, password }) as string;
       await restored.accountSecurity({ action: "verify", role, file, password });
@@ -267,13 +281,13 @@ describe("mobile hybrid custody with real SDK cryptography", () => {
     expect(broadcast).toHaveBeenCalledTimes(callsBefore);
     await restored.unlock("full-backup-password");
     expect(await restored.accountSecurity({ action: "status" })).toEqual({ sender, status: "active" });
-    await restored.accountSecurity({ action: "begin", operation: "rotate" });
+    await restored.accountSecurity({ action: "begin", operation: "rotate", file: rotatedMaster, password });
     let releaseExport!: (file: string) => void, enteredExport!: () => void;
     const exportingStarted = new Promise<void>(resolve => { enteredExport = resolve; });
     const exportSpy = jest.spyOn(MasterAccountTransitionDraft.prototype, "exportMasterBackup").mockImplementation(() => {
       enteredExport(); return new Promise<string>(resolve => { releaseExport = resolve; });
     });
-    const exporting = restored.accountSecurity({ action: "export" });
+    const exporting = restored.accountSecurity({ action: "export", password });
     const exportRejected = expect(exporting).rejects.toThrow(/locked|changed/);
     await exportingStarted; await restored.lock(); releaseExport("secret backup must not escape");
     await exportRejected; exportSpy.mockRestore();

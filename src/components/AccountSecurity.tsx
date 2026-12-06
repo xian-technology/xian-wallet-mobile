@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { Text, View } from "react-native";
-import * as DocumentPicker from "expo-document-picker";
+import { pickWalletBackup } from "../lib/pick-wallet-backup";
 import { File, Paths } from "expo-file-system";
 import * as Sharing from "expo-sharing";
 import { Card } from "./Card";
@@ -9,17 +9,6 @@ import { Button } from "./Button";
 import { useWallet } from "../lib/wallet-context";
 import { colors } from "../theme/colors";
 import type { AccountKeyRole, AccountOperation } from "@xian-tech/client";
-
-async function chooseBackup(): Promise<string> {
-  const result = await DocumentPicker.getDocumentAsync({
-    type: "application/json",
-    copyToCacheDirectory: true
-  });
-  if (result.canceled) throw new Error("No file selected.");
-  const file = new File(result.assets[0]!.uri);
-  if (file.size > 100000) throw new Error("Backup exceeds 100 KB.");
-  return file.text();
-}
 
 /** File re-import is the proof of backup possession, not a confirmation checkbox. */
 export function AccountSecurity() {
@@ -40,19 +29,17 @@ export function AccountSecurity() {
     setBusy(true);
     if (["begin", "verify", "submit"].includes(action)) setReady(false);
     try {
-      const file =
-        action === "verify" ||
-        action === "restore" ||
-        (action === "begin" && operation === "recover")
-          ? await chooseBackup()
-          : undefined;
+      const needsCurrentCredential = action === "restore" ||
+        (action === "begin" && (operation === "rotate" || operation === "recover"));
+      const backupFile = needsCurrentCredential || action === "verify" ? await pickWalletBackup(100000) : undefined;
+      if (backupFile === null) return;
       const result = (await controller.accountSecurity({
         action,
         role,
         operation,
         sender,
-        password: action === "begin" ? oldPassword : password,
-        file
+        password: needsCurrentCredential ? oldPassword : password,
+        file: backupFile?.contents
       })) as
         | string
         | {
@@ -63,12 +50,12 @@ export function AccountSecurity() {
             message?: string;
           };
       if (typeof result === "string") {
-        const backupFile = new File(Paths.cache, `xian-account-master-${Date.now()}.json`);
+        if (!(await Sharing.isAvailableAsync()))
+          throw new Error("File export is unavailable on this device.");
+        const backupFile = new File(Paths.cache, `xian-account-master-${crypto.randomUUID()}.json`);
+        backupFile.create({ overwrite: false });
         try {
-          backupFile.create({ overwrite: false });
           backupFile.write(result);
-          if (!(await Sharing.isAvailableAsync()))
-            throw new Error("File export is unavailable on this device.");
           await Sharing.shareAsync(backupFile.uri, {
             mimeType: "application/json",
             dialogTitle: "Save master backup"
@@ -120,9 +107,9 @@ export function AccountSecurity() {
     >
       <View style={{ gap: 12 }}>
         <Text style={{ color: colors.fg }}>
-          After enrollment, your old seed alone cannot restore this account. Save one master backup
-          offline and reopen it before submitting. It restores both spending and recovery. Without
-          optional encryption, anyone with the file controls the account. Fund the new native address
+          Save your encrypted master backup offline and keep its password separately. It restores
+          spending and recovery. Reopen it before submitting. Both rotation and recovery require
+          your current recovery credential. Fund the new native address
           for registration on metered networks.
         </Text>
         <Input
@@ -132,17 +119,17 @@ export function AccountSecurity() {
           autoCapitalize="none"
         />
         <Input
-          label="Current backup password (if encrypted)"
+          label="Current backup password"
           value={oldPassword}
           onChangeText={setOldPassword}
           secureTextEntry
         />
         {button("Create native hybrid account", "begin", undefined, "create")}
         {button("Prepare enrollment", "begin", undefined, "enroll")}
-        {button("Prepare key replacement", "begin", undefined, "rotate")}
+        {button("Open current backup and prepare key replacement", "begin", undefined, "rotate")}
         {button("Open master backup and prepare recovery", "begin", undefined, "recover")}
         <Input
-          label="Optional backup password (12+ characters; empty means one secret)"
+          label="New master backup password (at least 12 characters)"
           value={password}
           onChangeText={setPassword}
           secureTextEntry
@@ -167,7 +154,7 @@ export function AccountSecurity() {
         {button("Restore master backup", "restore")}
         <Text style={{ color: colors.fg }}>
           On a new device, create a local wallet, connect to the original chain and restore the
-          master file here. Older active/recovery files remain importable for their respective roles.
+          master file here. An encrypted active credential can restore spending access.
           Recovery creates one replacement master backup; save and verify it before submitting.
         </Text>
         <Text accessibilityLiveRegion="polite" style={{ color: colors.fg }}>
