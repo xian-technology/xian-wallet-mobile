@@ -1,5 +1,5 @@
 import { fixedValueText } from "@xian-tech/client";
-import { loadMatRiCTHistory } from "@xian-tech/client/matrict";
+import { loadMatRiCTHistory, loadPrivatePaymentFeeCap } from "@xian-tech/client/matrict";
 import {
   PrivateWalletProduct,
   privateHistoryOptions,
@@ -84,7 +84,8 @@ export function createPrivatePayments(
       const history = await loadMatRiCTHistory(privateHistoryOptions(pin));
       return { height: String(history.height), history };
     },
-    estimateChi: async (sender, call, pin, guard) => {
+    feeCap: (pin) => loadPrivatePaymentFeeCap(privateHistoryOptions(pin)),
+    estimateChi: async (sender, call, pin, guard, maxTxChi) => {
       const { state } = await unlocked();
       if (
         new URL(state.rpcUrl).href !== pin.rpc_url ||
@@ -92,7 +93,7 @@ export function createPrivatePayments(
       )
         throw Error("The fee payer or validating node changed.");
       await guard();
-      return rpcClientForState(state).estimatePrivateAllowance(sender, call);
+      return rpcClientForState(state).estimatePrivateAllowance(sender, call, maxTxChi);
     },
     recover: async (pending, pin, sender, guard) => {
       const client = rpcClientForState((await unlocked()).state);

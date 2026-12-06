@@ -1,5 +1,9 @@
-import { estimatePrivatePaymentChi, type PrivatePaymentCall } from "@xian-tech/client/matrict-product";
-import { loadUnlockedWalletMaterial, mobileAccountVault, signWalletTransaction } from "./wallet-controller";
+import { loadPrivatePaymentFeeCap } from "@xian-tech/client/matrict";
+import {
+  estimatePrivatePaymentChi, isPrivatePaymentCall, parsePrivateNodePin,
+  privateHistoryOptions, quotePrivatePaymentChi, requirePrivatePaymentChi, type PrivatePaymentCall,
+} from "@xian-tech/client/matrict-product";
+import { loadUnlockedWalletMaterial, mobileAccountVault, privateSessionGeneration, signWalletTransaction } from "./wallet-controller";
 /**
  * Mobile RPC wrapper built on top of the shared Xian JS client.
  * Custom methods remain only for endpoints that are not yet modeled there.
@@ -43,6 +47,11 @@ function normalizeMessage(value: unknown): string | undefined {
     return undefined;
   }
   return typeof value === "string" ? value : String(value);
+}
+
+function requireReviewedPrivateBudget(call: PrivatePaymentCall & { chi?: number | bigint; chiSupplied?: number | bigint }): void {
+  if (isPrivatePaymentCall(call) && call.chiSupplied == null && call.chi == null)
+    throw Error("Review a fee budget for this private XIAN operation before building or sending it.");
 }
 
 interface AbciResult {
@@ -333,9 +342,36 @@ export class XianRpcClient {
     return this.client.call(request);
   }
 
-  async estimatePrivateAllowance(sender: string, call: PrivatePaymentCall): Promise<number> {
+  private async privateFeeContext(sender: string, chainId?: string) {
+    const material = await loadUnlockedWalletMaterial();
+    if (!material) throw Error("Unlock the wallet to use the private XIAN profile.");
+    const { state } = material;
+    const stored = state.privateProfiles?.find(p => p.network === state.activeNetworkId);
+    if (!stored) throw Error("Configure a private XIAN network profile first.");
+    const pin = parsePrivateNodePin(stored.pin);
+    const selectedChain = state.networkPresets.find(p => p.id === state.activeNetworkId)?.chainId;
+    const chainMismatch = [chainId, this.expectedChainId, selectedChain].some(id => id !== undefined && id !== pin.chain_id);
+    const rpcMismatch = [state.rpcUrl, this.rpcUrl].some(url => new URL(url).href !== pin.rpc_url);
+    if (chainMismatch || rpcMismatch || state.publicKey !== sender)
+      throw Error("The fee payer or private network profile changed.");
+    const lease = JSON.stringify([privateSessionGeneration(), state.activeNetworkId, state.walletEncryption, pin]);
+    return { pin, lease };
+  }
+
+  private async privateFeePolicy(sender: string, chainId?: string) {
+    const { pin, lease } = await this.privateFeeContext(sender, chainId);
+    const guard = async () => {
+      if ((await this.privateFeeContext(sender, chainId)).lease !== lease)
+        throw Error("The private wallet or network profile changed.");
+    };
+    const cap = await loadPrivatePaymentFeeCap(privateHistoryOptions(pin));
+    await guard();
+    return { cap, guard };
+  }
+
+  async estimatePrivateAllowance(sender: string, call: PrivatePaymentCall, maxTxChi: number): Promise<number> {
     this.assertTransportAllowed();
-    return estimatePrivatePaymentChi(this.client, sender, call);
+    return estimatePrivatePaymentChi(this.client, sender, call, maxTxChi);
   }
 
   async estimateChi(opts: {
@@ -345,6 +381,13 @@ export class XianRpcClient {
     kwargs: Record<string, unknown>;
   }): Promise<ChiEstimate> {
     this.assertTransportAllowed();
+    if (isPrivatePaymentCall(opts)) {
+      if (opts.contract !== "currency") throw Error("Keep native pool records local and supply an explicit chi budget.");
+      const { cap, guard } = await this.privateFeePolicy(opts.sender);
+      const quote = await quotePrivatePaymentChi(this.client, opts.sender, opts, cap);
+      await guard();
+      return quote;
+    }
     const { estimated, simulation } = await this.client.estimateChi({
       sender: opts.sender,
       contract: opts.contract,
@@ -369,6 +412,7 @@ export class XianRpcClient {
     chiSupplied?: number | bigint;
   }): Promise<XianUnsignedTransaction> {
     this.assertTransportAllowed();
+    requireReviewedPrivateBudget(opts);
     return this.client.buildTx({
       sender: opts.sender,
       contract: opts.contract,
@@ -389,10 +433,21 @@ export class XianRpcClient {
 
   async signTransaction(
     privateKey: string,
-    tx: XianUnsignedTransaction
+    tx: XianUnsignedTransaction,
+    beforeSign?: () => Promise<void>,
   ): Promise<XianSignedTransaction> {
     this.assertTransportAllowed();
-    return signWalletTransaction(this.client, privateKey, tx);
+    const policy = isPrivatePaymentCall(tx.payload)
+      ? await this.privateFeePolicy(tx.payload.sender, tx.payload.chain_id)
+      : undefined;
+    if (policy) {
+      const chi = tx.payload.chi_supplied;
+      requirePrivatePaymentChi(typeof chi === "bigint" ? Number(chi) : chi, policy.cap);
+    }
+    await beforeSign?.();
+    const signed = await signWalletTransaction(this.client, privateKey, tx);
+    await policy?.guard();
+    return signed;
   }
 
   async getPrivateReceipt(hash:string) { this.assertTransportAllowed(); return this.client.getTx(hash); }
@@ -447,6 +502,7 @@ export class XianRpcClient {
     pollIntervalMs?: number;
   }): Promise<TransactionSubmission> {
     this.assertTransportAllowed();
+    requireReviewedPrivateBudget(opts);
     const { privateKey, beforeSign, chainId: requestedChainId, ...request } = opts;
     const chainId = await this.signingChainId();
     if (requestedChainId !== undefined && requestedChainId !== chainId) {
@@ -460,10 +516,7 @@ export class XianRpcClient {
       signer: {
         getAddress: () => sender,
         signMessage: () => { throw new Error("transaction required"); },
-        signTransaction: async tx => {
-          await beforeSign?.();
-          return this.signTransaction(privateKey, tx);
-        }
+        signTransaction: tx => this.signTransaction(privateKey, tx, beforeSign)
       }
     });
   }

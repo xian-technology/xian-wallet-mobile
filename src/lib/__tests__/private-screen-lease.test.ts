@@ -1,8 +1,19 @@
 import { createPrivatePayments } from "../private-payments";
-import type { PrivateWalletPlatform } from "@xian-tech/client/matrict-product";
+import { privateHistoryOptions, type PrivateNodePin, type PrivateWalletPlatform } from "@xian-tech/client/matrict-product";
 
 let mockPlatform: PrivateWalletPlatform;
 const mockSend = jest.fn();
+const mockFeeCap = jest.fn();
+const mockEstimate = jest.fn();
+const mockPin: PrivateNodePin = {
+  version: 1, trust: "validating-node", rpc_url: "http://localhost/", chain_id: "chain",
+  first_block_hash: "1".repeat(64), pool_id: "2".repeat(64),
+};
+jest.mock("@xian-tech/client/matrict", () => ({
+  ...jest.requireActual("@xian-tech/client/matrict"),
+  loadPrivatePaymentFeeCap: (...args: unknown[]) => mockFeeCap(...args),
+  loadMatRiCTHistory: async () => ({ height: 12 }),
+}));
 jest.mock("@xian-tech/client/matrict-product", () => {
   const actual = jest.requireActual("@xian-tech/client/matrict-product");
   return { ...actual, PrivateWalletProduct: class extends actual.PrivateWalletProduct {
@@ -12,12 +23,40 @@ jest.mock("@xian-tech/client/matrict-product", () => {
 jest.mock("../wallet-controller", () => ({
   privateSessionGeneration: () => 1,
   loadUnlockedWalletMaterial: async () => ({ privateKey: "test", state: {
-    publicKey: "payer", activeNetworkId: "local", rpcUrl: "http://localhost", networkPresets: [{ id: "local", chainId: "chain" }],
-    privateProfiles: [{ network: "local", pin: { chain_id: "chain" } }], walletEncryption: { version: 1 },
+    publicKey: "a".repeat(64), activeNetworkId: "local", rpcUrl: "http://localhost", networkPresets: [{ id: "local", chainId: "chain" }],
+    privateProfiles: [{ network: "local", pin: mockPin, backup: "{}" }], walletEncryption: { version: 1 },
   } }),
 }));
 jest.mock("../storage", () => ({ replaceWalletStateIfUnchanged: jest.fn() }));
-jest.mock("../network-client", () => ({ rpcClientForState: () => ({ sendCall: mockSend }) }));
+jest.mock("../network-client", () => ({ rpcClientForState: () => ({ sendCall: mockSend, estimatePrivateAllowance: mockEstimate }) }));
+
+it("rejects a withdrawal over the selected network's maximum before proving or signing", async () => {
+  const prove = jest.fn();
+  mockFeeCap.mockResolvedValue(4_000);
+  const product = createPrivatePayments(prove);
+  await expect(product.run({
+    action: "prepare", password: "example",
+    intent: { op: "withdraw", amount: "10", recipient: "b".repeat(64), chi: 44_000 },
+  })).rejects.toThrow(/4000/);
+  expect(mockFeeCap).toHaveBeenCalledWith(privateHistoryOptions(mockPin));
+  expect(prove).not.toHaveBeenCalled();
+  expect(mockSend).not.toHaveBeenCalled();
+});
+
+it("estimates the public allowance using the pinned network's budget", async () => {
+  mockFeeCap.mockResolvedValue(410);
+  mockEstimate.mockResolvedValue(409);
+  const product = createPrivatePayments(jest.fn());
+  const { review } = await product.run({
+    action: "prepare", password: "example",
+    intent: { op: "allowance", amount: "10", recipient: "", chi: "estimate" },
+  });
+  expect(mockEstimate).toHaveBeenCalledWith("a".repeat(64), {
+    contract: "currency", function: "approve",
+    kwargs: { to: "con_native_shielded_pool", amount: { __fixed__: "0.0000001" } },
+  }, 410);
+  expect(review?.chi).toBe(409);
+});
 
 it("invalidates old reviews before local signing when an account or screen leaves and returns", async () => {
   const product = createPrivatePayments(async () => { throw Error("not used"); });
