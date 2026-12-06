@@ -13,7 +13,11 @@ Transfers and contract calls target `xian_vm_v2`. Enter exact amounts as decimal
 text. The trade screen uses the SDK's fixed-point quotes, compares balances
 and allowances exactly, and displays the minimum amount included in the swap.
 
-Open **Home → Private XIAN** to enable the native pool with an explicitly trusted validating-node profile. The wallet proves locally, supports encrypted offline recovery, and submits reviewed transactions through the selected account. Before a first deposit, approve the exact public XIAN allowance for the pool. See the [private wallet workflow](../xian-docs-web/tools/xian-wallet-mobile.md#private-xian).
+Public transfers and public receive addresses remain the default. **Send → Pay with private XIAN** opens a native-XIAN payment. **Receive → Receive private XIAN** creates a one-time invoice. Share its `.xmi` file or copy the complete invoice. The sender can open the same file and compare the SHA-256 fingerprint on review. The public fee payer and transaction timing are visible.
+
+**Home → Private XIAN → Manage** holds the finalized balance, deposits, withdrawals and encrypted private wallet backup. Enable a profile for a validating node you trust. Deposits first require a public allowance for the exact amount, followed by a separately confirmed deposit. **Use existing exact allowance** checks a previously finalized approval. The optional fee estimate shares only a public allowance or revocation before signing. Transfers, deposits and withdrawals use a manual fee budget and keep the prepared transaction on the device until approval. Half of unused chi is charged, rounded down.
+
+Retain the encrypted private wallet file and its password separately. Recover with the original profile, then check the finalized balance. Pending approvals can check the original receipt or submit the same signed bytes. [Private wallet workflow](../xian-docs-web/tools/xian-wallet-mobile.md#private-xian)
 
 ## Product Shape
 

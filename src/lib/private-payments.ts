@@ -1,7 +1,9 @@
+import { fixedValueText } from "@xian-tech/client";
 import { loadMatRiCTHistory } from "@xian-tech/client/matrict";
 import {
   PrivateWalletProduct,
   privateHistoryOptions,
+  parsePrivateXianAmount,
   privatePaymentReceipt,
   recoverPrivatePayment,
   type PrivateWalletPlatform,
@@ -22,13 +24,23 @@ async function unlocked() {
 export function createPrivatePayments(
   execute: PrivateWalletPlatform["execute"],
 ) {
-  return new PrivateWalletProduct({
+  let active = true,
+    screenGeneration = 0;
+  function assertActive() {
+    if (!active)
+      throw Error(
+        "Private wallet screen changed. Review the transaction again.",
+      );
+  }
+  const platform: PrivateWalletPlatform = {
     execute,
     identity: async () => {
+      assertActive();
       const { state } = await unlocked(),
         preset = state.networkPresets.find(
           (p) => p.id === state.activeNetworkId,
         );
+      assertActive();
       return {
         network: state.activeNetworkId,
         rpcUrl: state.rpcUrl,
@@ -36,6 +48,7 @@ export function createPrivatePayments(
         sender: state.publicKey,
         lease: JSON.stringify([
           privateSessionGeneration(),
+          screenGeneration,
           state.walletEncryption,
         ]),
       };
@@ -53,6 +66,7 @@ export function createPrivatePayments(
           JSON.stringify(prev)
       )
         throw Error("Private wallet changed before saving");
+      assertActive();
       const newState = {
         ...state,
         privateProfiles: [
@@ -69,6 +83,16 @@ export function createPrivatePayments(
     history: async (pin) => {
       const history = await loadMatRiCTHistory(privateHistoryOptions(pin));
       return { height: String(history.height), history };
+    },
+    estimateChi: async (sender, call, pin, guard) => {
+      const { state } = await unlocked();
+      if (
+        new URL(state.rpcUrl).href !== pin.rpc_url ||
+        state.publicKey !== sender
+      )
+        throw Error("The fee payer or validating node changed.");
+      await guard();
+      return rpcClientForState(state).estimatePrivateAllowance(sender, call);
     },
     recover: async (pending, pin, sender, guard) => {
       const client = rpcClientForState((await unlocked()).state);
@@ -97,6 +121,7 @@ export function createPrivatePayments(
         privateKey,
         chainId: pin.chain_id,
         chiSupplied: chi,
+        beforeSign: guard,
         mode: "checktx",
         waitForTx: true,
         onPreparedTransaction: async (p) => {
@@ -106,5 +131,64 @@ export function createPrivatePayments(
       });
       return privatePaymentReceipt(result);
     },
-  });
+  };
+  const product = new PrivateWalletProduct(platform);
+  async function allowanceContext() {
+    assertActive();
+    const { state } = await unlocked();
+    const pin = state.privateProfiles?.find(
+      (p) => p.network === state.activeNetworkId,
+    )?.pin;
+    const chain = state.networkPresets.find(
+      (p) => p.id === state.activeNetworkId,
+    )?.chainId;
+    if (
+      !pin ||
+      new URL(state.rpcUrl).href !== pin.rpc_url ||
+      (chain && chain !== pin.chain_id)
+    )
+      throw Error("Verify the current private network profile.");
+    return {
+      state,
+      pin,
+      lease: JSON.stringify([
+        privateSessionGeneration(),
+        state.privateRevision,
+        state.activeNetworkId,
+        state.publicKey,
+        pin,
+      ]),
+    };
+  }
+  return {
+    activate() {
+      active = true;
+    },
+    dispose() {
+      active = false;
+      ++screenGeneration;
+    },
+    run: product.run.bind(product),
+    async depositAllowance() {
+      const { state, pin, lease } = await allowanceContext();
+      await platform.history(pin);
+      const value = await rpcClientForState(state).getState(
+        "currency",
+        "approvals",
+        [state.publicKey, "con_native_shielded_pool"],
+      );
+      if (lease !== (await allowanceContext()).lease)
+        throw Error("Wallet changed while checking the public allowance.");
+      const decimal =
+        value == null
+          ? "0"
+          : (fixedValueText(value) ??
+            (typeof value === "string" ||
+            typeof value === "bigint" ||
+            Number.isSafeInteger(value)
+              ? String(value)
+              : ""));
+      return parsePrivateXianAmount(decimal, 8, true);
+    },
+  };
 }

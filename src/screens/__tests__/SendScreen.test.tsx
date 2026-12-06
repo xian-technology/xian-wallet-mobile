@@ -63,6 +63,31 @@ describe("SendScreen", () => {
     jest.useRealTimers();
   });
 
+  it("opens private XIAN without putting the public draft in navigation", async () => {
+    const navigate = jest.fn();
+    const screen = await render(<SendScreen navigation={{ navigate } as never} route={{ params: { token: "currency" } } as never} />);
+    await fireEvent.press(screen.getByText("Pay with private XIAN"));
+    expect(navigate).toHaveBeenCalledWith("PrivatePayments", { section: "send" });
+    expect(mockEstimateChi).not.toHaveBeenCalled();
+  });
+
+  it("does not offer private payments for a token that borrows the XIAN symbol", async () => {
+    const wallet = mockUseWallet() as { state: { watchedAssets: unknown[] } };
+    wallet.state.watchedAssets.push({ contract: "con_imitation", symbol: "XIAN", name: "Other" });
+    const screen = await render(<SendScreen navigation={{ navigate: jest.fn() } as never} route={{ params: { token: "con_imitation" } } as never} />);
+    expect(screen.queryByText("Pay with private XIAN")).toBeNull();
+  });
+
+  it("keeps a private invoice out of the public recipient override", async () => {
+    const screen = await render(<SendScreen navigation={{ navigate: jest.fn() } as never} route={{} as never} />);
+    await fireEvent.changeText(screen.getByPlaceholderText("Wallet address"), "  XmI1:invoice  ");
+    await fireEvent.changeText(screen.getByPlaceholderText("0.00"), "1");
+    await fireEvent.press(screen.getByText("Review"));
+    expect(screen.getByText("Open Pay with private XIAN to use a one-time invoice.")).toBeTruthy();
+    expect(screen.queryByText("Send Anyway")).toBeNull();
+    expect(mockEstimateChi).not.toHaveBeenCalled();
+  });
+
   it.each([
     { publicKey: "other-account" },
     { rpcUrl: "http://127.0.0.1:27657" },

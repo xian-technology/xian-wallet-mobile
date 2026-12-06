@@ -97,6 +97,10 @@ export function SendScreen({ navigation, route }: RootStackScreenProps<"Send">) 
   };
 
   const handleReview = async () => {
+    if (/^xmi1:/i.test(to.trim())) {
+      setError("Open Pay with private XIAN to use a one-time invoice.");
+      return;
+    }
     const trimmedTo = normalizeXianRecipient(to);
     setTo(trimmedTo);
     if (!trimmedTo) { setError("Recipient address is required."); return; }
@@ -293,7 +297,7 @@ export function SendScreen({ navigation, route }: RootStackScreenProps<"Send">) 
       {unrecognizedRecipientModal}
       {tokenPickerModal}
       <ScrollView contentContainerStyle={styles.scroll}>
-        <Card title="Send" subtitle="Transfer tokens to another address.">
+        <Card title="Public transfer" subtitle="Send tokens to a public address.">
           {/* Token selector */}
           <TouchableOpacity style={styles.tokenSelector} onPress={() => { lightTap(); Keyboard.dismiss(); setShowTokenPicker(true); }}>
             <TokenAvatar
@@ -311,6 +315,10 @@ export function SendScreen({ navigation, route }: RootStackScreenProps<"Send">) 
             <Feather name="chevron-down" size={18} color={colors.muted} />
           </TouchableOpacity>
 
+          {activeToken === NATIVE_TOKEN_CONTRACT && <Button title="Pay with private XIAN" variant="secondary" onPress={() => {
+            Keyboard.dismiss();
+            navigation.navigate("PrivatePayments", { section: "send" });
+          }} />}
           <View>
             <Text style={styles.fieldLabel}>Recipient</Text>
             <View style={styles.inputWithIcon}>

@@ -9,13 +9,15 @@ export type HomeTabParamList = {
   Settings: undefined;
 };
 
+export type PrivateSection = "send" | "receive" | "manage";
+
 export type RootStackParamList = {
   Setup: undefined;
   Lock: undefined;
   Main: undefined;
   Send: { token?: string } | undefined;
   Trade: undefined;
-  PrivatePayments: undefined;
+  PrivatePayments: { section: PrivateSection } | undefined;
   Receive: undefined;
   TokenDetail: { contract: string };
   Networks: undefined;

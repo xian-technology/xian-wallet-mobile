@@ -7,6 +7,7 @@ import React, {
   useState,
 } from "react";
 
+import { observeSessionExpiry } from "./session-expiry";
 import {
   type StoredWalletState,
   type Contact,
@@ -44,6 +45,7 @@ export interface WalletState {
   loading: boolean;
   hasWallet: boolean;
   unlocked: boolean;
+  sessionExpiresAt?: number;
   publicKey?: string;
   accounts: WalletAccount[];
   activeAccountIndex: number;
@@ -245,6 +247,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       loading: false,
       hasWallet: walletState != null,
       unlocked: session != null && session.expiresAt > Date.now(),
+      sessionExpiresAt: session?.expiresAt,
       publicKey: walletState?.publicKey,
       accounts,
       activeAccountIndex: walletState?.activeAccountIndex ?? 0,
@@ -322,6 +325,14 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     loadPreferences().then(setPrefs);
     refresh();
   }, [refresh]);
+
+  useEffect(() => {
+    const expiresAt = state.sessionExpiresAt;
+    if (!state.unlocked || !expiresAt) return;
+    return observeSessionExpiry(expiresAt, () => {
+      setState(s => s.sessionExpiresAt === expiresAt ? { ...s, unlocked: false, sessionExpiresAt: undefined } : s);
+    });
+  }, [state.unlocked, state.sessionExpiresAt]);
 
   // Auto-fetch balances when unlocked
   useEffect(() => {

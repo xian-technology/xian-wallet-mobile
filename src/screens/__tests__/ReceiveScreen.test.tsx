@@ -1,0 +1,22 @@
+import React from "react";
+import { fireEvent, render } from "@testing-library/react-native";
+import { ReceiveScreen } from "../ReceiveScreen";
+const publicKey = "f".repeat(64), mockReceive = jest.fn(), mockState = { unlocked: true, rpcUrl: "http://localhost", activeNetworkId: "local", publicKey };
+const mockController = { accountSecurity: (...args: unknown[]) => mockReceive(...args) };
+jest.mock("../../lib/wallet-context", () => ({ useWallet: () => ({ state: mockState, showToast: jest.fn(), controller: mockController }) }));
+jest.mock("@react-navigation/native", () => ({ useFocusEffect: (f: () => void) => require("react").useEffect(f, [f]) }));
+jest.mock("react-native-qrcode-svg", () => () => null);
+it("preserves the approved public address and opens a separate private receive route", async () => {
+  mockReceive.mockResolvedValue(publicKey); const navigate = jest.fn();
+  const s = await render(<ReceiveScreen navigation={{ navigate } as never} route={{} as never} />);
+  expect(await s.findByText("Copy Address")).toBeTruthy();
+  expect(mockReceive).toHaveBeenCalledWith({ action: "receive" });
+  await fireEvent.press(s.getByText("Receive private XIAN"));
+  expect(navigate).toHaveBeenCalledWith("PrivatePayments", { section: "receive" });
+});
+it("offers private setup after a failed public-address check without revealing any public address", async () => {
+  mockReceive.mockRejectedValue(Error("Account not enrolled"));
+  const s = await render(<ReceiveScreen navigation={{ navigate: jest.fn() } as never} route={{} as never} />);
+  await s.findByText("Account not enrolled"); expect(s.queryByText("Copy Address")).toBeNull();
+  expect(s.getByText("Receive private XIAN")).toBeTruthy();
+});

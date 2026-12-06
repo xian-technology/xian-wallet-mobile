@@ -1,3 +1,4 @@
+import { estimatePrivatePaymentChi, type PrivatePaymentCall } from "@xian-tech/client/matrict-product";
 import { loadUnlockedWalletMaterial, mobileAccountVault, signWalletTransaction } from "./wallet-controller";
 /**
  * Mobile RPC wrapper built on top of the shared Xian JS client.
@@ -332,6 +333,11 @@ export class XianRpcClient {
     return this.client.call(request);
   }
 
+  async estimatePrivateAllowance(sender: string, call: PrivatePaymentCall): Promise<number> {
+    this.assertTransportAllowed();
+    return estimatePrivatePaymentChi(this.client, sender, call);
+  }
+
   async estimateChi(opts: {
     sender: string;
     contract: string;
@@ -426,6 +432,7 @@ export class XianRpcClient {
 
   /** Automatic calls use the SDK's serialized release/quarantine nonce lifecycle. */
   async sendCall(opts: {
+    beforeSign?: () => Promise<void>;
     onPreparedTransaction?:(prepared:import("@xian-tech/client").PreparedTransaction)=>Promise<void>;
     privateKey: string;
     contract: string;
@@ -440,7 +447,7 @@ export class XianRpcClient {
     pollIntervalMs?: number;
   }): Promise<TransactionSubmission> {
     this.assertTransportAllowed();
-    const { privateKey, chainId: requestedChainId, ...request } = opts;
+    const { privateKey, beforeSign, chainId: requestedChainId, ...request } = opts;
     const chainId = await this.signingChainId();
     if (requestedChainId !== undefined && requestedChainId !== chainId) {
       throw new ChainMismatchError(chainId, requestedChainId);
@@ -453,7 +460,10 @@ export class XianRpcClient {
       signer: {
         getAddress: () => sender,
         signMessage: () => { throw new Error("transaction required"); },
-        signTransaction: tx => this.signTransaction(privateKey, tx)
+        signTransaction: async tx => {
+          await beforeSign?.();
+          return this.signTransaction(privateKey, tx);
+        }
       }
     });
   }

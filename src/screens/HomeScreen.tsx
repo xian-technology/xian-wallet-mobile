@@ -240,15 +240,15 @@ export function HomeScreen({ navigation }: HomeTabScreenProps<"Home">) {
 
   const quickActions = (
     <View style={styles.actions}>
-      <TouchableOpacity style={styles.actionBtn} onPress={()=>{lightTap();navigation.navigate("PrivatePayments");}}>
-        <Feather name="shield" size={20} color={colors.accent}/>
-        <Text style={{color:colors.fg}}>Private XIAN</Text>
+      <TouchableOpacity style={styles.actionBtn} accessibilityRole="button" accessibilityLabel="Private XIAN" onPress={() => { lightTap(); navigation.navigate("PrivatePayments", { section: "manage" }); }}>
+        <View style={styles.actionCircle}><Feather name="shield" size={22} color={colors.accent} /></View>
+        {!prefs.hideQuickActionLabels && <Text style={styles.actionLabel}>Private XIAN</Text>}
       </TouchableOpacity>
-      <TouchableOpacity style={styles.actionBtn} onPress={() => { lightTap(); navigation.navigate("Send"); }}>
+      <TouchableOpacity style={styles.actionBtn} accessibilityRole="button" accessibilityLabel="Send" onPress={() => { lightTap(); navigation.navigate("Send"); }}>
         <View style={styles.actionCircle}><Feather name="arrow-up" size={22} color={colors.accent} /></View>
         {!prefs.hideQuickActionLabels && <Text style={styles.actionLabel}>Send</Text>}
       </TouchableOpacity>
-      <TouchableOpacity style={styles.actionBtn} onPress={() => { lightTap(); navigation.navigate("Receive"); }}>
+      <TouchableOpacity style={styles.actionBtn} accessibilityRole="button" accessibilityLabel="Receive" onPress={() => { lightTap(); navigation.navigate("Receive"); }}>
         <View style={styles.actionCircle}><Feather name="arrow-down" size={22} color={colors.accent} /></View>
         {!prefs.hideQuickActionLabels && <Text style={styles.actionLabel}>Receive</Text>}
       </TouchableOpacity>

@@ -134,6 +134,7 @@ function subtitleFor(cls: TxClassification, tx: TxHistoryRecord): string {
   const kw = kwargsOf(tx);
   const to = typeof kw.to === "string" ? kw.to : "";
   switch (cls.category) {
+    case "private_xian": return "Public fee payer · " + truncHash(tx.sender);
     case "send":
     case "receive": {
       const amount = formatAmount(kw.amount);
@@ -318,6 +319,9 @@ export function ActivityScreen() {
     const tokenLabel = (c: string | null | undefined) => c ?? "—";
 
     switch (cls.category) {
+      case "private_xian":
+        rows.push({ label: "Public fee payer", value: selectedTx.sender, mono: true });
+        break;
       case "send":
       case "receive": {
         const amount = formatAmount(kw.amount);
@@ -406,6 +410,7 @@ export function ActivityScreen() {
       add_liquidity: ["tokenA", "tokenB", "amountADesired", "amountBDesired", "amountA", "amountB", "amountAMin", "amountBMin", "to", "deadline", "feeBps"],
       remove_liquidity: ["tokenA", "tokenB", "liquidity", "amountAMin", "amountBMin", "to", "deadline"],
       create_token: ["token_contract", "token_name", "token_symbol", "initial_supply", "token_logo_url", "token_logo_svg", "token_website", "initial_holder", "operator_address"],
+      private_xian: ["record"],
       contract: [],
     };
     const known = new Set(knownKeys[cls.category]);

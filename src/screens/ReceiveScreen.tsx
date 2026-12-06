@@ -1,13 +1,16 @@
 import React, { useCallback, useState } from "react";
 import { useFocusEffect } from "@react-navigation/native";
-import { View, Text, StyleSheet, TouchableOpacity } from "react-native";
+import { View, Text, StyleSheet, TouchableOpacity, ScrollView, ActivityIndicator } from "react-native";
 import { Feather } from "@expo/vector-icons";
 import * as Clipboard from "expo-clipboard";
 import QRCode from "react-native-qrcode-svg";
 import { colors } from "../theme/colors";
 import { useWallet } from "../lib/wallet-context";
 
-export function ReceiveScreen() {
+import { Button } from "../components/Button";
+import type { RootStackScreenProps } from "../navigation/types";
+
+export function ReceiveScreen({ navigation }: RootStackScreenProps<"Receive">) {
   const { state, showToast, controller } = useWallet();
   const [copied, setCopied] = useState(false);
   const [checked, setChecked] = useState<{ key: string; address?: string; error?: string }>();
@@ -43,20 +46,24 @@ export function ReceiveScreen() {
     setTimeout(() => setCopied(false), 2000);
   };
 
+  const privateLink = state.unlocked && <Button title="Receive private XIAN" variant="secondary"
+    onPress={() => navigation.navigate("PrivatePayments", { section: "receive" })} />;
   if (!address) {
+    const checking = state.unlocked && !(checked?.key === key && checked.error);
     return (
       <View style={[styles.container, styles.emptyState]}>
-        <Feather name="lock" size={32} color={colors.muted} />
-        <Text style={styles.heading}>No address available</Text>
+        {checking ? <ActivityIndicator color={colors.accent} /> : <Feather name="lock" size={32} color={colors.muted} />}
+        <Text style={styles.heading}>{checking ? "Checking public address…" : "Public address unavailable"}</Text>
         <Text style={styles.sub}>{!state.unlocked ? "Unlock your wallet to view your receive address." :
-          (checked?.key === key && checked.error) || "Checking your account on the selected network."}</Text>
+          (checked?.key === key && checked.error) || "Verifying your account on the selected network."}</Text>
+        {privateLink}
       </View>
     );
   }
 
   return (
-    <View style={styles.container}>
-      <Text style={styles.heading}>Receive</Text>
+    <ScrollView style={styles.page} contentContainerStyle={styles.container}>
+      <Text style={styles.heading}>Public address</Text>
       <Text style={styles.sub}>Share your address to receive tokens.</Text>
 
       <View style={styles.qrContainer}>
@@ -92,13 +99,15 @@ export function ReceiveScreen() {
           {copied ? "Copied!" : "Copy Address"}
         </Text>
       </TouchableOpacity>
-    </View>
+      {privateLink}
+    </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
+  page: { flex: 1, backgroundColor: colors.bg0 },
   container: {
-    flex: 1,
+    flexGrow: 1,
     backgroundColor: colors.bg0,
     padding: 24,
     alignItems: "center",
