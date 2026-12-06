@@ -66,8 +66,25 @@
   },
   "private": true,
   "overrides": {
+    "@expo/fingerprint": {
+      "minimatch": "^11.0.10"
+    },
+    "@jest/reporters@29": {
+      "glob": "npm:fast-glob@^3.3.3"
+    },
     "@tootallnate/once": "^3.0.1",
+    "jest-config@29": {
+      "glob": "^14.0.7"
+    },
+    "jest-runtime@29": {
+      "glob": "npm:fast-glob@^3.3.3"
+    },
     "postcss": "^8.5.12",
+    "test-exclude@^6": {
+      ".": "8.0.0",
+      "glob": "^14.0.7",
+      "minimatch": "^11.0.10"
+    },
     "uuid": "^14.0.0"
   },
   "license": "MIT"
