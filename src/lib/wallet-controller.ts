@@ -323,32 +323,6 @@ async function decryptMnemonicWithSessionKey(
   return normalized;
 }
 
-/** Prepare every replacement ciphertext before the caller writes the wallet once. */
-function reencryptWalletState(
-  state: StoredWalletState,
-  previousSessionKey: string,
-  material: { walletEncryption: StoredWalletEncryption; sessionKey: string }
-): StoredWalletState {
-  const previousKey = sessionKeyBytes(previousSessionKey);
-  const nextKey = sessionKeyBytes(material.sessionKey);
-  const reencrypt = (value: string) => encryptWithKey(decryptWithKey(value, previousKey), nextKey);
-  return {
-    ...state,
-    walletEncryption: material.walletEncryption,
-    encryptedPrivateKey: reencrypt(state.encryptedPrivateKey),
-    encryptedAccountVault: state.encryptedAccountVault ? reencrypt(state.encryptedAccountVault) : undefined,
-    encryptedMnemonic: state.encryptedMnemonic ? reencrypt(state.encryptedMnemonic) : undefined,
-    accounts: state.accounts?.map(account => ({
-      ...account,
-      encryptedPrivateKey: reencrypt(account.encryptedPrivateKey)
-    })),
-    shieldedWalletSnapshots: state.shieldedWalletSnapshots?.map(snapshot => ({
-      ...snapshot,
-      encryptedStateSnapshot: reencrypt(snapshot.encryptedStateSnapshot)
-    }))
-  };
-}
-
 export interface UnlockedWalletMaterial {
   state: StoredWalletState;
   privateKey: string;
@@ -459,6 +433,7 @@ async function decryptUnlockedWalletMaterial(
   session: StoredUnlockedSession,
   generation: number
 ): Promise<UnlockedWalletMaterial> {
+  decodeWalletEncryptionSalt(state.walletEncryption);
   if (session.publicKey !== state.publicKey) {
     throw new Error("unlocked session belongs to a different account");
   }
@@ -892,34 +867,12 @@ export function createWalletController() {
     },
 
     async unlock(password: string): Promise<void> {
-      let generation = sessionGeneration;
-      let state = await store.loadState();
+      const generation = sessionGeneration;
+      const state = await store.loadState();
       if (!state) {
         throw new Error("no wallet configured");
       }
-      const originalState = JSON.stringify(state);
-      let sessionKey = await sessionKeyForState(state, password);
-      const privateKey = await decryptPrivateKeyWithSessionKey(state.encryptedPrivateKey, sessionKey);
-      await validateAccountIdentity(state, privateKey, sessionKey);
-      if (state.walletEncryption.iterations < WALLET_STATE_KDF_ITERATIONS) {
-        const material = await createWalletSessionKey(password);
-        const nextState = reencryptWalletState(state, sessionKey, material);
-        if (JSON.stringify(await store.loadState()) !== originalState) {
-          throw new Error("wallet changed during unlock; please retry");
-        }
-        if (generation !== sessionGeneration) throw new Error("wallet locked during unlock");
-        generation++;
-        await clearSession();
-        // A biometric record contains the old key. Password unlock remains the
-        // recovery path if persistence is interrupted; biometrics can be re-enabled.
-        await store.clearBiometricSessionKey();
-        if (generation !== sessionGeneration) throw new Error("wallet locked during unlock");
-        if (!(await store.replaceStateIfUnchanged(originalState, nextState))) {
-          throw new Error("wallet changed during unlock; please retry");
-        }
-        state = nextState;
-        sessionKey = material.sessionKey;
-      }
+      const sessionKey = await sessionKeyForState(state, password);
       await unlockWithSessionKeyForState(state, sessionKey, generation);
     },
 
@@ -933,6 +886,7 @@ export function createWalletController() {
       if (!biometricSession || biometricSession.publicKey !== state.publicKey) {
         throw new Error("biometric unlock is not enabled");
       }
+      decodeWalletEncryptionSalt(state.walletEncryption);
       await unlockWithSessionKeyForState(state, biometricSession.sessionKey, generation);
     },
 
