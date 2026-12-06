@@ -3,6 +3,7 @@
   "version": "0.5.0",
   "main": "index.ts",
   "scripts": {
+    "audit:dependencies": "npm audit --include=dev --audit-level=info",
     "start": "expo start",
     "android": "expo run:android",
     "ios": "expo run:ios",

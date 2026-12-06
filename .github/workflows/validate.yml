@@ -77,9 +77,11 @@ jobs:
 
       - name: Install xian-wallet-mobile
         working-directory: xian-wallet-mobile
-        run: |
-          npm ci
-          npm audit --audit-level=critical --omit=dev
+        run: npm ci
+
+      - name: Audit wallet dependencies
+        working-directory: xian-wallet-mobile
+        run: npm run audit:dependencies
 
       - name: Typecheck xian-wallet-mobile
         working-directory: xian-wallet-mobile

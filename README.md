@@ -172,6 +172,8 @@ npm run test
 
 ## Validation
 
+CI and tagged release builds fail if npm reports an advisory at any severity, including for development dependencies. Run the same check locally with `npm run audit:dependencies`.
+
 ```bash
 npm install
 npm run typecheck         # tsc --noEmit
