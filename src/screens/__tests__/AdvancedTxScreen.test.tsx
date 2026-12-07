@@ -266,4 +266,32 @@ describe("AdvancedTxScreen", () => {
       })
     );
   });
+
+  it("reviews and sends the call and fee budget captured before a pending simulation", async () => {
+    let finishEstimate!: (estimate: { estimated: number; supply: number }) => void;
+    mockEstimateChi.mockImplementation(() => new Promise(resolve => { finishEstimate = resolve; }));
+    mockGetContractMethods.mockImplementation(async () => []);
+    mockSendTransaction.mockImplementation(async () => ({ submitted: true, accepted: true, finalized: true }));
+    const navigation = { navigate: jest.fn() } as unknown as React.ComponentProps<typeof AdvancedTxScreen>["navigation"];
+    const route = {} as unknown as React.ComponentProps<typeof AdvancedTxScreen>["route"];
+    const screen = await render(<AdvancedTxScreen navigation={navigation} route={route} />);
+
+    await fireEvent.changeText(screen.getByPlaceholderText("e.g. currency"), "con_first");
+    await fireEvent.changeText(screen.getByPlaceholderText("e.g. transfer"), "inspect");
+    const pendingReview = fireEvent.press(screen.getByText("Review Transaction"));
+    await waitFor(() => expect(mockEstimateChi).toHaveBeenCalledWith(
+      expect.objectContaining({ contract: "con_first", function: "inspect" })
+    ));
+    await fireEvent.changeText(screen.getByPlaceholderText("e.g. currency"), "con_second");
+    await fireEvent.changeText(screen.getByPlaceholderText("Auto-estimate"), "300");
+    await act(async () => { finishEstimate({ estimated: 99, supply: 100 }); });
+    await pendingReview;
+
+    expect(screen.getByText("con_first")).toBeTruthy();
+    expect(screen.getByText("100 (~5 XIAN)")).toBeTruthy();
+    await fireEvent.press(screen.getByText("Send Transaction"));
+    await waitFor(() => expect(mockSendTransaction).toHaveBeenCalledWith(
+      expect.objectContaining({ contract: "con_first", function: "inspect", chi: 100 })
+    ));
+  });
 });

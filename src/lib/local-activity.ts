@@ -19,23 +19,6 @@ export interface SubmittedActivityTx {
   message?: unknown;
 }
 
-/**
- * Whether a submitted transaction executed and failed (and paid its fee): its
- * receipt reports a failure, or a commit-mode broadcast was admitted but not
- * finalized.
- */
-export function submissionExecutionFailed(submission: {
-  accepted?: boolean | null;
-  finalized?: boolean;
-  mode?: string;
-  receipt?: { success?: boolean } | null;
-}): boolean {
-  return (
-    submission.receipt?.success === false ||
-    (submission.mode === "commit" && submission.accepted === true && submission.finalized !== true)
-  );
-}
-
 export function activityNetworkKey(state: {
   activeNetworkId?: string;
   rpcUrl: string;

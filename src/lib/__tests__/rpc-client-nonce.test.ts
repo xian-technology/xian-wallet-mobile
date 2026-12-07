@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, jest } from "@jest/globals";
+import { decodeSubmittedTransaction, type XianSignedTransaction } from "@xian-tech/client";
 import { XianRpcClient } from "../rpc-client";
 import { rpcClientForState } from "../network-client";
 
@@ -25,16 +26,17 @@ describe("mobile automatic nonce ownership", () => {
     const json = (value: unknown) => new Response(JSON.stringify(value), {
       status: 200, headers: { "content-type": "application/json" }
     });
-    global.fetch = jest.fn(async (input: unknown) => {
+    global.fetch = jest.fn(async (input: unknown, init?: RequestInit) => {
       const url = new URL(String(input));
       if (url.pathname === "/status") return json({ result: { node_info: { network: "nonce-test" } } });
       if (url.pathname === "/abci_query") {
         return json({ result: { response: { code: 0, value: btoa(String(nextNonce)) } } });
       }
-      if (url.pathname === "/broadcast_tx_sync") {
-        const hex = url.searchParams.get("tx")!.replaceAll('"', "");
-        const transaction = JSON.parse(Buffer.from(hex, "hex").toString("utf8"));
-        const nonce = transaction.payload.nonce as number;
+      if (url.pathname === "/" && init?.method === "POST" && typeof init.body === "string") {
+        const request = JSON.parse(init.body) as { method: string; params: { tx: string } };
+        expect(request.method).toBe("broadcast_tx_sync");
+        const transaction = decodeSubmittedTransaction(Buffer.from(request.params.tx, "base64"), "xian_vm_v2") as XianSignedTransaction;
+        const nonce = Number(transaction.payload.nonce);
         nonces.push(nonce);
         const code = nonce === nextNonce ? 0 : 1;
         if (code === 0) nextNonce++;

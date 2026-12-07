@@ -150,8 +150,6 @@ jest.mock("../network-security", () => ({
   rpcOptionsForState: () => ({ allowInsecureHttp: true }),
 }));
 jest.mock("../local-activity", () => ({
-  submissionExecutionFailed: (jest.requireActual("../local-activity") as Record<string, unknown>)
-    .submissionExecutionFailed,
   activityNetworkKey: () => "key",
   makeLocalActivityTx: jest.fn(() => null),
   saveLocalActivityTx: jest.fn(async () => undefined),
@@ -336,9 +334,14 @@ describe("WalletConnect request resolution", () => {
 
   it.each([
     [
-      "a commit broadcast that failed without a message",
-      { txHash: "C", mode: "commit", accepted: true, finalized: false },
-      { executionFailed: true, message: undefined },
+      "a finalized commit with failed execution and no message",
+      { txHash: "C", mode: "commit", accepted: true, finalized: true, receipt: { success: false } },
+      { executionFailed: true, finalized: true, message: undefined },
+    ],
+    [
+      "a commit broadcast awaiting finality",
+      { txHash: "P", mode: "commit", accepted: true, finalized: false },
+      { executionFailed: false, finalized: false, message: undefined },
     ],
     [
       "a successful receipt that carries a message",

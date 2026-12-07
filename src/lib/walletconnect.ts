@@ -43,7 +43,6 @@ import {
   activityNetworkKey,
   makeLocalActivityTx,
   saveLocalActivityTx,
-  submissionExecutionFailed,
 } from "./local-activity";
 import { isUnsafeMessageToSign } from "./signing-policy";
 import { SimulationFailedError } from "./simulation";
@@ -340,7 +339,7 @@ async function recordSubmittedTransaction(
   payload: Pick<XianUnsignedTransaction["payload"], "sender" | "contract" | "function" | "kwargs">,
   result: TransactionSubmission
 ): Promise<void> {
-  const executionFailed = submissionExecutionFailed(result);
+  const executionFailed = result.receipt?.success === false;
   const localTx = makeLocalActivityTx({
     txHash: result.txHash,
     sender: payload.sender,

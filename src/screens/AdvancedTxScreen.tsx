@@ -30,7 +30,13 @@ import {
 } from "../lib/transaction-notifications";
 import type { RootStackScreenProps } from "../navigation/types";
 
-type Step = "draft" | "review" | "sending";
+interface ReviewedCall {
+  call: { contract: string; function: string; kwargs: Record<string, unknown> };
+  chi: number | bigint;
+  manualEstimate: ChiEstimate | null;
+}
+
+type Step = { phase: "draft" } | { phase: "review" | "sending"; transaction: ReviewedCall };
 
 interface ContractMethod {
   name: string;
@@ -50,17 +56,14 @@ function parseKwargs(args: Arg[]): Record<string, unknown> {
 
 export function AdvancedTxScreen({ navigation }: RootStackScreenProps<"AdvancedTx">) {
   const { state, rpc, refreshBalances, showToast, notifyActivityChanged } = useWallet();
-  const [step, setStep] = useState<Step>("draft");
-  const review = useTransactionReview(state, () => setStep("draft"));
+  const [step, setStep] = useState<Step>({ phase: "draft" });
+  const review = useTransactionReview(state, () => setStep({ phase: "draft" }));
   const [contract, setContract] = useState("");
   const [func, setFunc] = useState("");
   const [args, setArgs] = useState<Arg[]>([]);
   const [chi, setChi] = useState("");
   const [chiRate, setChiRate] = useState<number | null>(null);
   const [estimating, setEstimating] = useState(false);
-  const [estimate, setEstimate] = useState<ChiEstimate | null>(null);
-  // The simulation of a call sent with a manual chi limit, to say what its unused chi costs.
-  const [manualEstimate, setManualEstimate] = useState<ChiEstimate | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [methods, setMethods] = useState<ContractMethod[]>([]);
   const [methodsLoading, setMethodsLoading] = useState(false);
@@ -116,7 +119,9 @@ export function AdvancedTxScreen({ navigation }: RootStackScreenProps<"AdvancedT
 
   const handleReview = async () => {
     const context = review.capture();
-    if (!contract.trim() || !func.trim()) { setError("Contract and function are required."); return; }
+    const contractName = contract.trim();
+    const functionName = func.trim();
+    if (!contractName || !functionName) { setError("Contract and function are required."); return; }
     let kw: Record<string, unknown>;
     try {
       kw = parseKwargs(args);
@@ -124,54 +129,46 @@ export function AdvancedTxScreen({ navigation }: RootStackScreenProps<"AdvancedT
       setError(e instanceof Error ? e.message : "Invalid contract arguments.");
       return;
     }
-    const manualChi = chi.trim();
-    if (manualChi) {
-      const parsedChi = parsePositiveIntegerInput(manualChi);
-      if (parsedChi == null) {
-        setError("Chi must be a positive integer.");
-        return;
-      }
-      setError(null);
-      setEstimate(null);
-      setManualEstimate(
-        // Only to tell what the limit's unused chi costs: no simulation, no warning.
-        await rpc
-          .estimateChi({ sender: state.publicKey!, contract: contract.trim(), function: func.trim(), kwargs: kw })
-          .catch(() => null)
-      );
-      loadChiRate();
-      if (!review.confirm(context)) return;
-      lightTap();
-      setStep("review");
+    const manualBudget = parsePositiveIntegerInput(chi);
+    if (chi.trim() && manualBudget == null) {
+      setError("Chi must be a positive integer.");
       return;
     }
 
-    setError(null); setEstimating(true);
+    const call = { contract: contractName, function: functionName, kwargs: kw };
+    setError(null);
+    setEstimating(true);
     try {
-      const est = await rpc.estimateChi({ sender: state.publicKey!, contract: contract.trim(), function: func.trim(), kwargs: kw });
+      const simulation = rpc.estimateChi({ sender: state.publicKey!, ...call });
+      // A manual budget can proceed without the optional unused-chi estimate.
+      const estimate = manualBudget == null ? await simulation : await simulation.catch(() => null);
       if (!review.confirm(context)) return;
-      setEstimate(est); loadChiRate(); lightTap(); setStep("review");
+      const transaction = {
+        call,
+        chi: manualBudget ?? chiToSupply(estimate),
+        manualEstimate: manualBudget == null ? null : estimate
+      };
+      loadChiRate();
+      lightTap();
+      setStep({ phase: "review", transaction });
     } catch (e) { setError(e instanceof Error ? e.message : "Estimation failed"); }
     finally { setEstimating(false); }
   };
 
-  const handleSend = async () => {
-    setStep("sending");
+  const handleSend = async (transaction: ReviewedCall) => {
+    setStep({ phase: "sending", transaction });
+    const { call, chi: supplied } = transaction;
     try {
       const material = await review.loadMaterial();
-      const kw = parseKwargs(args);
-      const s = chi ? parsePositiveIntegerInput(chi) : chiToSupply(estimate);
-      if (s == null) throw new Error("Chi must be a positive integer");
-      const r = await rpc.sendTransaction({ privateKey: material.privateKey, contract: contract.trim(), function: func.trim(), kwargs: kw, chi: s });
+      const r = await rpc.sendTransaction({ privateKey: material.privateKey, ...call, chi: supplied });
       const sentShown = showTransactionSentToast(showToast, state.dashboardUrl, r);
       scheduleTransactionStatusToast(showToast, state.dashboardUrl, r, sentShown ? 1600 : 0);
       const ok = transactionSucceeded(r);
       if (ok) {
         successTap();
-        notifyActivityChanged({ txHash: r.txHash, sender: state.publicKey!, contract: contract.trim(), function: func.trim(), kwargs: kw, accepted: r.accepted, finalized: r.finalized, message: r.message });
+        notifyActivityChanged({ txHash: r.txHash, sender: state.publicKey!, ...call, accepted: r.accepted, finalized: r.finalized, message: r.message });
         void refreshBalances();
-        setStep("draft");
-        setEstimate(null);
+        setStep({ phase: "draft" });
         setChiRate(null);
         setContract("");
         setFunc("");
@@ -179,7 +176,6 @@ export function AdvancedTxScreen({ navigation }: RootStackScreenProps<"AdvancedT
         navigation.navigate("Main");
       } else {
         errorTap();
-        setStep("review");
       }
     } catch (e) {
       errorTap();
@@ -190,21 +186,23 @@ export function AdvancedTxScreen({ navigation }: RootStackScreenProps<"AdvancedT
         message: e instanceof Error ? e.message : "Failed",
       };
       scheduleTransactionStatusToast(showToast, state.dashboardUrl, r, 0);
-      setStep("review");
+    } finally {
+      setStep(current => current.phase === "sending" && current.transaction === transaction
+        ? { phase: "review", transaction }
+        : current);
     }
   };
 
-  if (step === "review") {
-    const kw = parseKwargs(args);
-    const kwEntries = Object.entries(kw);
-    const manualChi = chi.trim() ? parsePositiveIntegerInput(chi.trim()) : null;
-    const chiValue = formatChiWithXian(manualChi ?? estimate?.estimated ?? null, chiRate);
+  if (step.phase === "review") {
+    const { transaction } = step;
+    const { call, chi: supplied, manualEstimate } = transaction;
+    const kwEntries = Object.entries(call.kwargs);
     return (
       <View style={styles.container}>
         <ScrollView contentContainerStyle={styles.scroll}>
           <Card title="Transaction summary">
-            <Row label="Contract" value={contract} mono />
-            <Row label="Function" value={func} />
+            <Row label="Contract" value={call.contract} mono />
+            <Row label="Function" value={call.function} />
             <View style={styles.sectionLabelWrap}>
               <Text style={styles.sectionLabel}>Arguments</Text>
             </View>
@@ -214,32 +212,31 @@ export function AdvancedTxScreen({ navigation }: RootStackScreenProps<"AdvancedT
           </Card>
 
           <Card title="Transaction fee">
-            <Row label="Chi" value={chiValue} />
+            <Row label="Chi limit" value={formatChiWithXian(supplied, chiRate)} />
           </Card>
 
-          {typeof manualChi === "number" ? (
+          {typeof supplied === "number" && manualEstimate ? (
             <UnusedChiBanner
-              supplied={manualChi}
+              supplied={supplied}
               estimate={manualEstimate}
               chiRate={chiRate}
               onUseEstimate={() => {
                 lightTap();
                 setChi("");
-                setEstimate(manualEstimate);
-                setManualEstimate(null);
+                setStep({ phase: "review", transaction: { call, chi: manualEstimate.supply, manualEstimate: null } });
               }}
             />
           ) : null}
         </ScrollView>
         <View style={styles.stickyBottom}>
-          <Button title="Send Transaction" onPress={handleSend} />
-          <Button title="Edit" variant="ghost" onPress={() => setStep("draft")} />
+          <Button title="Send Transaction" onPress={() => handleSend(transaction)} />
+          <Button title="Edit" variant="ghost" onPress={() => setStep({ phase: "draft" })} />
         </View>
       </View>
     );
   }
 
-  if (step === "sending") {
+  if (step.phase === "sending") {
     return (<View style={[styles.container, styles.centered]}><ActivityIndicator size="large" color={colors.accent} /><Text style={styles.sendingText}>Sending...</Text></View>);
   }
 
