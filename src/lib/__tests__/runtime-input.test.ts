@@ -28,9 +28,14 @@ describe("runtime-input", () => {
     expect(parseTypedInput("0.5", "decimal")).toEqual({ __fixed__: "0.5" });
     expect(parseTypedInput("5", "decimal")).toEqual({ __fixed__: "5" });
     expect(parseTypedInput("true", "bool")).toBe(true);
+    expect(parseTypedInput(" false ", "bool")).toBe(false);
     expect(parseTypedInput("{\"mode\":\"fast\"}", "dict")).toEqual({ mode: "fast" });
     expect(parseTypedInput("[1,2,3]", "list")).toEqual([1, 2, 3]);
     expect(parseTypedInput("hello", "str")).toBe("hello");
+  });
+
+  it.each(["", "treu", "1"])("rejects invalid boolean input %j", (input) => {
+    expect(() => parseTypedInput(input, "bool")).toThrow("Enter true or false.");
   });
 
   it("preserves nested contract numbers before JSON can round them", () => {

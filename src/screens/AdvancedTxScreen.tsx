@@ -163,10 +163,11 @@ export function AdvancedTxScreen({ navigation }: RootStackScreenProps<"AdvancedT
       const r = await rpc.sendTransaction({ privateKey: material.privateKey, ...call, chi: supplied });
       const sentShown = showTransactionSentToast(showToast, state.dashboardUrl, r);
       scheduleTransactionStatusToast(showToast, state.dashboardUrl, r, sentShown ? 1600 : 0);
-      const ok = transactionSucceeded(r);
-      if (ok) {
+      if (r.accepted !== false) {
+        notifyActivityChanged({ ...r, ...call, sender: material.state.publicKey });
+      }
+      if (transactionSucceeded(r)) {
         successTap();
-        notifyActivityChanged({ txHash: r.txHash, sender: state.publicKey!, ...call, accepted: r.accepted, finalized: r.finalized, message: r.message });
         void refreshBalances();
         setStep({ phase: "draft" });
         setChiRate(null);
@@ -174,7 +175,7 @@ export function AdvancedTxScreen({ navigation }: RootStackScreenProps<"AdvancedT
         setFunc("");
         setArgs([]);
         navigation.navigate("Main");
-      } else {
+      } else if (r.accepted !== null) {
         errorTap();
       }
     } catch (e) {

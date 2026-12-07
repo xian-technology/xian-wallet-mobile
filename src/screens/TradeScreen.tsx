@@ -286,17 +286,15 @@ export function TradeScreen({ navigation }: RootStackScreenProps<"Trade">) {
         amount: fixed(quoteState.quote.amountIn),
         to: DEX_ROUTER,
       };
-      const approvalEstimate = await rpc.estimateChi({
-        sender: state.publicKey!,
+      const call = {
         contract: from.contract,
         function: "approve",
         kwargs,
-      });
+      };
+      const approvalEstimate = await rpc.estimateChi({ sender: material.state.publicKey, ...call });
       const result = await rpc.sendTransaction({
         privateKey: material.privateKey,
-        contract: from.contract,
-        function: "approve",
-        kwargs,
+        ...call,
         chi: chiToSupply(approvalEstimate),
       });
       const sentShown = showTransactionSentToast(showToast, state.dashboardUrl, result, {
@@ -313,23 +311,16 @@ export function TradeScreen({ navigation }: RootStackScreenProps<"Trade">) {
           failed: "Approval failed.",
         }
       );
+      if (result.accepted !== false) {
+        notifyActivityChanged({ ...result, ...call, sender: material.state.publicKey });
+      }
       if (transactionSucceeded(result)) {
         successTap();
-        notifyActivityChanged({
-          txHash: result.txHash,
-          sender: state.publicKey!,
-          contract: from.contract,
-          function: "approve",
-          kwargs,
-          accepted: result.accepted,
-          finalized: result.finalized,
-          message: result.message,
-        });
         await refreshSnapshot(true);
         setApprovalNotice("Approval complete. Review and send the swap.");
         void refreshBalances();
       } else {
-        errorTap();
+        if (result.accepted !== null) errorTap();
         setApprovalNotice(null);
       }
     } catch (caught) {
@@ -424,11 +415,10 @@ export function TradeScreen({ navigation }: RootStackScreenProps<"Trade">) {
     try {
       const material = await review.loadMaterial();
       const { function: fn, kwargs, estimate } = reviewedSwap;
+      const call = { contract: DEX_ROUTER, function: fn, kwargs };
       const result = await rpc.sendTransaction({
         privateKey: material.privateKey,
-        contract: DEX_ROUTER,
-        function: fn,
-        kwargs,
+        ...call,
         chi: chiToSupply(estimate),
       });
       const sentShown = showTransactionSentToast(showToast, state.dashboardUrl, result, {
@@ -445,18 +435,11 @@ export function TradeScreen({ navigation }: RootStackScreenProps<"Trade">) {
           failed: "Swap failed.",
         }
       );
+      if (result.accepted !== false) {
+        notifyActivityChanged({ ...result, ...call, sender: material.state.publicKey });
+      }
       if (transactionSucceeded(result)) {
         successTap();
-        notifyActivityChanged({
-          txHash: result.txHash,
-          sender: state.publicKey!,
-          contract: DEX_ROUTER,
-          function: fn,
-          kwargs,
-          accepted: result.accepted,
-          finalized: result.finalized,
-          message: result.message,
-        });
         void refreshBalances();
         setAmount("");
         setReviewedSwap(null);
@@ -464,7 +447,7 @@ export function TradeScreen({ navigation }: RootStackScreenProps<"Trade">) {
         setStep("draft");
         navigation.navigate("Main");
       } else {
-        errorTap();
+        if (result.accepted !== null) errorTap();
         setStep("review");
       }
     } catch (caught) {

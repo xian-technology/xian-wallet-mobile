@@ -128,21 +128,25 @@ export interface RpcClientOptions {
 /** What a wallet send reports: admission, and execution once its receipt arrived. */
 export interface SendOutcome {
   submitted: boolean;
-  accepted: boolean;
+  accepted: boolean | null;
   finalized: boolean;
+  executionFailed?: boolean;
   txHash?: string;
   message?: string;
 }
 
-/** An admitted send: finalized by a successful receipt, failed by a failed one, pending without. */
-function executedOutcome(txHash: string | undefined, receipt: TransactionReceipt | null): SendOutcome {
-  return {
+/** An admitted send is finalized when its receipt arrives, even if execution failed. */
+function executedOutcome(txHash: string | undefined, receipt: TransactionReceipt): SendOutcome {
+  const outcome = {
     submitted: true,
     accepted: true,
-    finalized: receipt?.success === true,
-    txHash,
-    message: receipt && !receipt.success ? String(receipt.message ?? "Transaction failed") : undefined
+    finalized: true,
+    txHash
   };
+  if (receipt.success === false) {
+    return { ...outcome, executionFailed: true, message: String(receipt.message ?? "Transaction failed") };
+  }
+  return outcome;
 }
 
 export class XianRpcClient {
@@ -473,16 +477,17 @@ export class XianRpcClient {
     chi: number | bigint;
   }): Promise<SendOutcome> {
     const submission = await this.sendCall({ ...opts, mode: "checktx" });
-    if (!submission.submitted || !submission.accepted) {
-      return {
-        submitted: submission.submitted,
-        accepted: false,
-        finalized: false,
-        txHash: submission.txHash,
-        message: normalizeMessage(submission.message)
-      };
+    if (submission.submitted && submission.accepted !== false) {
+      const receipt = await this.receiptWithin(submission.txHash, 10_000);
+      if (receipt) return executedOutcome(submission.txHash, receipt);
     }
-    return executedOutcome(submission.txHash, await this.receiptWithin(submission.txHash, 10_000));
+    return {
+      submitted: submission.submitted,
+      accepted: submission.submitted ? submission.accepted : false,
+      finalized: false,
+      txHash: submission.txHash,
+      message: normalizeMessage(submission.message)
+    };
   }
 
   /** Automatic calls use the SDK's serialized release/quarantine nonce lifecycle. */

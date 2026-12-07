@@ -269,19 +269,19 @@ describe("XianRpcClient", () => {
       "an executed failure",
       { submitted: true, accepted: true, txHash: "FAIL" },
       async () => ({ success: false, message: "Out of chi." }),
-      { submitted: true, accepted: true, finalized: false, txHash: "FAIL", message: "Out of chi." }
+      { submitted: true, accepted: true, finalized: true, executionFailed: true, txHash: "FAIL", message: "Out of chi." }
     ],
     [
       "an executed failure without a message",
       { submitted: true, accepted: true, txHash: "FAIL" },
       async () => ({ success: false }),
-      { submitted: true, accepted: true, finalized: false, txHash: "FAIL", message: "Transaction failed" }
+      { submitted: true, accepted: true, finalized: true, executionFailed: true, txHash: "FAIL", message: "Transaction failed" }
     ],
     [
       "an executed failure with an empty message",
       { submitted: true, accepted: true, txHash: "FAIL" },
       async () => ({ success: false, message: "" }),
-      { submitted: true, accepted: true, finalized: false, txHash: "FAIL", message: "" }
+      { submitted: true, accepted: true, finalized: true, executionFailed: true, txHash: "FAIL", message: "" }
     ],
     [
       "a finalized success",
@@ -302,6 +302,18 @@ describe("XianRpcClient", () => {
       { submitted: true, accepted: true },
       undefined,
       { submitted: true, accepted: true, finalized: false, txHash: undefined, message: undefined }
+    ],
+    [
+      "a duplicate submission that has no confirmed receipt",
+      { submitted: true, accepted: null, txHash: "DUP", message: "tx already exists in cache" },
+      async () => { throw new Error("timed out"); },
+      { submitted: true, accepted: null, finalized: false, txHash: "DUP", message: "tx already exists in cache" }
+    ],
+    [
+      "a duplicate submission with a confirmed receipt",
+      { submitted: true, accepted: null, txHash: "DUP", message: "tx already exists in cache" },
+      async () => ({ success: true }),
+      { submitted: true, accepted: true, finalized: true, txHash: "DUP" }
     ]
   ])("reports %s", async (_case, submission, receipt, outcome) => {
     expect(await sendWith(submission, receipt)).toEqual(outcome);

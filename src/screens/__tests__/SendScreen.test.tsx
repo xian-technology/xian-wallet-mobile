@@ -130,6 +130,28 @@ describe("SendScreen", () => {
     expect(screen.getByText("Review")).toBeTruthy();
   });
 
+  it("reviews and sends the transfer whose fee was estimated while the draft was edited", async () => {
+    let finish!: (value: { estimated: number; supply: number }) => void;
+    mockEstimateChi.mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
+    mockSendTransaction.mockImplementation(async () => ({ submitted: true, accepted: true, finalized: true }));
+    const screen = await render(<SendScreen navigation={{ navigate: jest.fn() } as never} route={{ params: { token: "currency" } } as never} />);
+
+    await fireEvent.changeText(screen.getByPlaceholderText("Wallet address"), "ab".repeat(32));
+    await fireEvent.changeText(screen.getByPlaceholderText("0.00"), "1");
+    const pendingReview = fireEvent.press(screen.getByText("Review"));
+    await waitFor(() => expect(mockEstimateChi).toHaveBeenCalled());
+    await fireEvent.changeText(screen.getByPlaceholderText("Wallet address"), "cd".repeat(32));
+    await fireEvent.changeText(screen.getByPlaceholderText("0.00"), "5");
+    await act(async () => { finish({ estimated: 12, supply: 14 }); });
+    await pendingReview;
+
+    expect(screen.getByText("1 XIAN")).toBeTruthy();
+    await fireEvent.press(screen.getByText("Send Transaction"));
+    expect(mockSendTransaction).toHaveBeenCalledWith(expect.objectContaining({
+      kwargs: { to: "ab".repeat(32), amount: 1 }, chi: 14
+    }));
+  });
+
   it("does not sign with an account that changes while unlocked material is loaded", async () => {
     mockEstimateChi.mockImplementation(async () => ({ estimated: 12, supply: 14 }));
     const navigation = { navigate: jest.fn() } as unknown as React.ComponentProps<typeof SendScreen>["navigation"];
@@ -170,6 +192,29 @@ describe("SendScreen", () => {
     await waitFor(() => expect(mockSendTransaction).toHaveBeenCalledWith(expect.objectContaining({
       kwargs: { to: "ab".repeat(32), amount: 1 }
     })));
+  });
+
+  it.each([
+    ["failed", { accepted: true, finalized: true, executionFailed: true }],
+    ["pending", { accepted: null, finalized: false }]
+  ])("keeps the %s transaction in activity and leaves the transfer under review", async (_status, outcome) => {
+    mockEstimateChi.mockImplementation(async () => ({ estimated: 12, supply: 14 }));
+    mockSendTransaction.mockImplementation(async () => ({
+      submitted: true, txHash: "SENT", ...outcome
+    }));
+    const navigate = jest.fn();
+    const screen = await render(<SendScreen navigation={{ navigate } as never} route={{ params: { token: "currency" } } as never} />);
+
+    await fireEvent.changeText(screen.getByPlaceholderText("Wallet address"), "ab".repeat(32));
+    await fireEvent.changeText(screen.getByPlaceholderText("0.00"), "1");
+    await fireEvent.press(screen.getByText("Review"));
+    await fireEvent.press(await screen.findByText("Send Transaction"));
+
+    expect(mockNotifyActivityChanged).toHaveBeenCalledWith(expect.objectContaining({
+      txHash: "SENT", ...outcome
+    }));
+    expect(screen.getByText("Send Transaction")).toBeTruthy();
+    expect(navigate).not.toHaveBeenCalled();
   });
 
   // Execution reserves the fee from the XIAN balance first; sending the whole

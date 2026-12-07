@@ -4,6 +4,7 @@ export interface TransactionNotificationResult {
   submitted: boolean;
   accepted: boolean | null;
   finalized: boolean;
+  executionFailed?: boolean;
   txHash?: string;
   message?: unknown;
 }
@@ -63,6 +64,10 @@ function failureMessage(result: TransactionNotificationResult): string | undefin
   return /out of chi/i.test(message) ? OUT_OF_CHI_MESSAGE : message;
 }
 
+function transactionFailed(result: TransactionNotificationResult): boolean {
+  return result.executionFailed === true || result.accepted === false || !result.submitted;
+}
+
 function finalStatus(
   result: TransactionNotificationResult,
   labels: TransactionNotificationLabels = {}
@@ -71,21 +76,20 @@ function finalStatus(
   tone: ToastTone;
   icon: ToastIcon;
   detail?: string;
-} | null {
+} {
+  if (transactionFailed(result)) {
+    return {
+      message: labels.failed ?? "Transaction failed.",
+      tone: "danger",
+      icon: "danger",
+      detail: failureMessage(result),
+    };
+  }
   if (result.finalized) {
     return {
       message: labels.finalized ?? "Transaction finalized.",
       tone: "success",
       icon: "success",
-    };
-  }
-  const failedMessage = failureMessage(result);
-  if (failedMessage || result.accepted === false || result.submitted === false) {
-    return {
-      message: labels.failed ?? "Transaction failed.",
-      tone: "danger",
-      icon: "danger",
-      detail: failedMessage,
     };
   }
   if (result.accepted === true) {
@@ -95,11 +99,11 @@ function finalStatus(
       icon: "success",
     };
   }
-  return null;
+  return { message: "Transaction pending.", tone: "info", icon: "info" };
 }
 
 export function transactionSucceeded(result: TransactionNotificationResult): boolean {
-  return result.finalized || (result.accepted === true && !failureMessage(result));
+  return !transactionFailed(result) && (result.finalized || result.accepted === true);
 }
 
 export function showTransactionSentToast(
@@ -129,10 +133,6 @@ export function scheduleTransactionStatusToast(
   labels: TransactionNotificationLabels = {}
 ): ReturnType<typeof setTimeout> | null {
   const status = finalStatus(result, labels);
-  if (!status) {
-    return null;
-  }
-
   const showStatusToast = () => {
     showToast(status.message, status.tone, {
       icon: status.icon,

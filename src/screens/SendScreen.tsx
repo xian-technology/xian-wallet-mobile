@@ -29,7 +29,8 @@ import { lightTap, successTap, errorTap } from "../lib/haptics";
 import {
   formatRuntimeInput,
   isRecognizedXianRecipient,
-  parseAmountInput
+  parseAmountInput,
+  type RuntimeNumeric
 } from "../lib/runtime-input";
 import {
   scheduleTransactionStatusToast,
@@ -39,22 +40,27 @@ import {
 } from "../lib/transaction-notifications";
 import type { RootStackScreenProps } from "../navigation/types";
 
-type Step = "draft" | "review" | "sending";
+interface ReviewedTransfer {
+  call: { contract: string; function: "transfer"; kwargs: { to: string; amount: RuntimeNumeric } };
+  tokenSymbol: string;
+  estimate: ChiEstimate;
+  chiRate: number | null;
+}
+
+type Step = { phase: "draft" } | { phase: "review" | "sending"; transfer: ReviewedTransfer };
 
 export function SendScreen({ navigation, route }: RootStackScreenProps<"Send">) {
   const { state, rpc, refreshBalances, showToast, notifyActivityChanged } = useWallet();
-  const [step, setStep] = useState<Step>("draft");
+  const [step, setStep] = useState<Step>({ phase: "draft" });
   const [selectedToken, setSelectedToken] = useState(route.params?.token ?? "currency");
   const [showTokenPicker, setShowTokenPicker] = useState(false);
   const [to, setTo] = useState("");
   const [amount, setAmount] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [estimating, setEstimating] = useState(false);
-  const [estimate, setEstimate] = useState<ChiEstimate | null>(null);
-  const [chiRate, setChiRate] = useState<number | null>(null);
   const [showContacts, setShowContacts] = useState(false);
   const [unrecognizedRecipient, setUnrecognizedRecipient] = useState<string | null>(null);
-  const review = useTransactionReview(state, () => setStep("draft"));
+  const review = useTransactionReview(state, () => setStep({ phase: "draft" }));
 
   const visibleTokens = visibleAssetsForActiveNetwork(state);
   const activeToken = visibleTokens.some((asset) => asset.contract === selectedToken)
@@ -75,13 +81,18 @@ export function SendScreen({ navigation, route }: RootStackScreenProps<"Send">) 
     const context = review.capture();
     const parsedAmount = parseAmountInput(amount);
     if (parsedAmount == null) { setError("Enter a valid amount."); return; }
+    const call: ReviewedTransfer["call"] = {
+      contract: activeToken,
+      function: "transfer",
+      kwargs: { to: trimmedTo, amount: parsedAmount }
+    };
     setError(null); setEstimating(true);
     try {
       const [est, rate] = await Promise.all([
-        rpc.estimateChi({ sender: state.publicKey!, contract: activeToken, function: "transfer", kwargs: { to: trimmedTo, amount: parsedAmount } }),
+        rpc.estimateChi({ sender: state.publicKey!, ...call }),
         rpc.getChiRate(),
       ]);
-      const shortfall = activeToken === NATIVE_TOKEN_CONTRACT
+      const shortfall = call.contract === NATIVE_TOKEN_CONTRACT
         ? nativeSpendShortfall({
             balance: state.assetBalances[NATIVE_TOKEN_CONTRACT],
             amount: formatRuntimeInput(parsedAmount),
@@ -91,7 +102,8 @@ export function SendScreen({ navigation, route }: RootStackScreenProps<"Send">) 
         : null;
       if (shortfall) { setError(nativeShortfallMessage(shortfall)); return; }
       if (!review.confirm(context)) return;
-      setEstimate(est); setChiRate(rate); lightTap(); setStep("review");
+      lightTap();
+      setStep({ phase: "review", transfer: { call, tokenSymbol, estimate: est, chiRate: rate } });
     } catch (e) { setError(e instanceof Error ? e.message : "Estimation failed"); }
     finally { setEstimating(false); }
   };
@@ -123,29 +135,26 @@ export function SendScreen({ navigation, route }: RootStackScreenProps<"Send">) 
     }
   };
 
-  const handleSend = async () => {
-    setStep("sending");
+  const handleSend = async (transfer: ReviewedTransfer) => {
+    setStep({ phase: "sending", transfer });
+    const { call, estimate } = transfer;
     try {
       const material = await review.loadMaterial();
-      const parsedAmount = parseAmountInput(amount);
-      if (parsedAmount == null) throw new Error("Enter a valid amount");
-      const kwargs = { to: normalizeXianRecipient(to), amount: parsedAmount };
-      const r = await rpc.sendTransaction({ privateKey: material.privateKey, contract: activeToken, function: "transfer", kwargs, chi: chiToSupply(estimate) });
+      const r = await rpc.sendTransaction({ privateKey: material.privateKey, ...call, chi: chiToSupply(estimate) });
       const sentShown = showTransactionSentToast(showToast, state.dashboardUrl, r);
       scheduleTransactionStatusToast(showToast, state.dashboardUrl, r, sentShown ? 1600 : 0);
-      const ok = transactionSucceeded(r);
-      if (ok) {
+      if (r.accepted !== false) {
+        notifyActivityChanged({ ...r, ...call, sender: material.state.publicKey });
+      }
+      if (transactionSucceeded(r)) {
         successTap();
-        notifyActivityChanged({ txHash: r.txHash, sender: state.publicKey!, contract: activeToken, function: "transfer", kwargs, accepted: r.accepted, finalized: r.finalized, message: r.message });
         void refreshBalances();
-        setStep("draft");
+        setStep({ phase: "draft" });
         setTo("");
         setAmount("");
-        setEstimate(null);
         navigation.navigate("Main");
-      } else {
+      } else if (r.accepted !== null) {
         errorTap();
-        setStep("review");
       }
     } catch (e) {
       errorTap();
@@ -156,7 +165,10 @@ export function SendScreen({ navigation, route }: RootStackScreenProps<"Send">) 
         message: e instanceof Error ? e.message : "Failed",
       };
       scheduleTransactionStatusToast(showToast, state.dashboardUrl, r, 0);
-      setStep("review");
+    } finally {
+      setStep(current => current.phase === "sending" && current.transfer === transfer
+        ? { phase: "review", transfer }
+        : current);
     }
   };
 
@@ -257,20 +269,21 @@ export function SendScreen({ navigation, route }: RootStackScreenProps<"Send">) 
   );
 
   // ── Review ──────────────────────────────────────────────────
-  if (step === "review") {
-    const chiValue = formatChi(estimate?.estimated ?? null, chiRate);
-    const parsedAmount = parseAmountInput(amount);
-    const amountValue = `${formatRuntimeInput(parsedAmount) || amount.trim()} ${tokenSymbol}`;
+  if (step.phase === "review") {
+    const { transfer } = step;
+    const { call, estimate, chiRate } = transfer;
+    const chiValue = formatChi(estimate.estimated, chiRate);
+    const amountValue = `${formatRuntimeInput(call.kwargs.amount)} ${transfer.tokenSymbol}`;
     return (
       <View style={styles.container}>
         <ScrollView contentContainerStyle={styles.scroll}>
           <Card title="Transaction summary">
-            <Row label="Contract" value={activeToken} mono />
-            <Row label="Function" value="transfer" />
+            <Row label="Contract" value={call.contract} mono />
+            <Row label="Function" value={call.function} />
             <View style={styles.sectionLabelWrap}>
               <Text style={styles.sectionLabel}>Arguments</Text>
             </View>
-            <Row label="to" value={truncHash(to.trim())} mono />
+            <Row label="to" value={truncHash(call.kwargs.to)} mono />
             <Row label="amount" value={amountValue} />
           </Card>
 
@@ -279,14 +292,14 @@ export function SendScreen({ navigation, route }: RootStackScreenProps<"Send">) 
           </Card>
         </ScrollView>
         <View style={styles.stickyBottom}>
-          <Button title="Send Transaction" onPress={handleSend} />
-          <Button title="Edit" variant="ghost" onPress={() => setStep("draft")} />
+          <Button title="Send Transaction" onPress={() => handleSend(transfer)} />
+          <Button title="Edit" variant="ghost" onPress={() => setStep({ phase: "draft" })} />
         </View>
       </View>
     );
   }
 
-  if (step === "sending") {
+  if (step.phase === "sending") {
     return (<View style={[styles.container, styles.centered]}><ActivityIndicator size="large" color={colors.accent} /><Text style={styles.sendingText}>Sending...</Text></View>);
   }
 

@@ -90,6 +90,7 @@ export function parseTypedInput(value: string, type: string): unknown {
       return fixed(normalizeDecimalText(trimmed));
     }
     case "bool":
+      if (!["true", "false"].includes(trimmed)) throw new Error("Enter true or false.");
       return trimmed === "true";
     case "dict":
     case "list":
