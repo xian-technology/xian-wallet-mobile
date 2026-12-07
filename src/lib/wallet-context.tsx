@@ -64,8 +64,7 @@ export interface WalletState {
 }
 
 export interface ActivityRefreshRequest {
-  id: number;
-  txHash?: string;
+  networkKey: string;
   localTx?: TxHistoryRecord;
 }
 
@@ -101,7 +100,7 @@ export interface WalletContextValue {
   clearToast: () => void;
   prefs: Preferences;
   updatePrefs: (update: Partial<Preferences>) => Promise<void>;
-  activityRefreshRequest: ActivityRefreshRequest;
+  activityRefreshRequest: ActivityRefreshRequest | null;
   notifyActivityChanged: (tx?: SubmittedActivityTx) => void;
 }
 
@@ -127,7 +126,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   const [controller, setController] = useState<WalletContextValue["controller"]>(null);
   const [toast, setToast] = useState<ToastMessage>(null);
   const [prefs, setPrefs] = useState<Preferences>({ quickActionsPosition: "top", hideQuickActionLabels: false });
-  const [activityRefreshRequest, setActivityRefreshRequest] = useState<ActivityRefreshRequest>({ id: 0 });
+  const [activityRefreshRequest, setActivityRefreshRequest] = useState<ActivityRefreshRequest | null>(null);
   const rpcRef = useRef(new XianRpcClient("http://127.0.0.1:26657"));
   const toastTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
@@ -152,18 +151,17 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     await savePreferences(next);
   }, [prefs]);
 
+  const activityKey = activityNetworkKey(state);
   const notifyActivityChanged = useCallback((tx?: SubmittedActivityTx) => {
-    const normalizedHash = tx?.txHash?.trim();
     const localTx = tx ? makeLocalActivityTx(tx) : null;
     if (localTx) {
-      void saveLocalActivityTx(activityNetworkKey(state), localTx);
+      void saveLocalActivityTx(activityKey, localTx).catch(() => undefined);
     }
-    setActivityRefreshRequest((prev) => ({
-      id: prev.id + 1,
-      txHash: normalizedHash || undefined,
+    setActivityRefreshRequest({
+      networkKey: activityKey,
       localTx: localTx ?? undefined,
-    }));
-  }, [state.activeNetworkId, state.publicKey, state.rpcUrl]);
+    });
+  }, [activityKey]);
 
   const hydrateWatchedAssetIcons = useCallback(
     async (walletState: StoredWalletState): Promise<StoredWalletState> => {

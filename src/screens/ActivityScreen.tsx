@@ -14,7 +14,7 @@ import { Feather } from "@expo/vector-icons";
 import { useFocusEffect } from "@react-navigation/native";
 import { colors } from "../theme/colors";
 import { Button } from "../components/Button";
-import { useWallet } from "../lib/wallet-context";
+import { useWallet, type WalletContextValue } from "../lib/wallet-context";
 import { lightTap } from "../lib/haptics";
 import type { TxHistoryRecord } from "../lib/rpc-client";
 import {
@@ -177,15 +177,25 @@ function isLocalUnindexed(tx: TxHistoryRecord): boolean {
 }
 
 function statusLabel(tx: TxHistoryRecord): string {
-  if (!tx.success) return "Failed";
   if (isLocalUnindexed(tx)) {
-    return tx.local_status === "finalized" ? "Finalized" : "Accepted";
+    if (tx.local_status === "pending") return "Pending";
+    if (tx.success) return tx.local_status === "finalized" ? "Finalized" : "Accepted";
   }
-  return "Success";
+  return tx.success ? "Success" : "Failed";
 }
 
 export function ActivityScreen() {
-  const { state, rpc, activityRefreshRequest } = useWallet();
+  const wallet = useWallet();
+  const networkKey = activityNetworkKey(wallet.state);
+  // An account or network change discards the previous view and its in-flight state.
+  return <ScopedActivityScreen key={networkKey} wallet={wallet} networkKey={networkKey} />;
+}
+
+function ScopedActivityScreen({ wallet, networkKey }: {
+  wallet: WalletContextValue;
+  networkKey: string;
+}) {
+  const { state, rpc, activityRefreshRequest } = wallet;
   const [txs, setTxs] = useState<TxHistoryRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -194,7 +204,7 @@ export function ActivityScreen() {
   const [selectedTx, setSelectedTx] = useState<TxHistoryRecord | null>(null);
 
   const address = state.publicKey ?? "";
-  const networkKey = activityNetworkKey(state);
+  const refreshRequest = activityRefreshRequest?.networkKey === networkKey ? activityRefreshRequest : null;
 
   const fetchTxs = useCallback(async (extraLocalTxs: TxHistoryRecord[] = []): Promise<TxHistoryRecord[]> => {
     if (!address) return [];
@@ -258,13 +268,13 @@ export function ActivityScreen() {
   );
 
   useEffect(() => {
-    if (activityRefreshRequest.id === 0 || !address) {
+    if (!refreshRequest || !address) {
       return;
     }
 
     let cancelled = false;
-    const expectedHash = activityRefreshRequest.txHash;
-    const localTxs = activityRefreshRequest.localTx ? [activityRefreshRequest.localTx] : [];
+    const localTxs = refreshRequest.localTx ? [refreshRequest.localTx] : [];
+    const expectedHash = refreshRequest.localTx?.tx_hash;
     const delays = expectedHash ? [0, 750, 2_000, 5_000, 10_000] : [0];
 
     const poll = async () => {
@@ -287,7 +297,7 @@ export function ActivityScreen() {
     return () => {
       cancelled = true;
     };
-  }, [activityRefreshRequest, address, fetchTxs]);
+  }, [refreshRequest, address, fetchTxs]);
 
   useEffect(() => {
     if (!selectedTx) return;
@@ -313,6 +323,9 @@ export function ActivityScreen() {
     const cls = classifyTx(selectedTx);
     const kw = kwargsOf(selectedTx);
     const accent = accentColors(cls.accent);
+    const status = statusLabel(selectedTx);
+    const badge = accentColors(status === "Pending" ? "warning" : selectedTx.success ? "success" : "danger");
+    const statusIcon = status === "Pending" ? "clock" : selectedTx.success ? "check" : "x";
     const rows: Array<{ label: string; value: string; mono?: boolean }> = [];
 
     const addressLink = (addr: string) => truncHash(addr, 8, 6);
@@ -453,10 +466,10 @@ export function ActivityScreen() {
               <Text style={styles.detailLabel}>{cls.label}</Text>
               <Text style={styles.detailSubtle}>{selectedTx.contract}.{selectedTx.function}</Text>
             </View>
-            <View style={[styles.statusBadge, selectedTx.success ? styles.statusSuccess : styles.statusFail]}>
-              <Feather name={selectedTx.success ? "check" : "x"} size={12} color={selectedTx.success ? colors.success : colors.danger} />
-              <Text style={[styles.statusText, { color: selectedTx.success ? colors.success : colors.danger }]}>
-                {statusLabel(selectedTx)}
+            <View style={[styles.statusBadge, { backgroundColor: badge.bg }]}>
+              <Feather name={statusIcon} size={12} color={badge.fg} />
+              <Text style={[styles.statusText, { color: badge.fg }]}>
+                {status}
               </Text>
             </View>
           </View>
@@ -546,6 +559,7 @@ export function ActivityScreen() {
           const cls = classifyTx(item);
           const accent = accentColors(cls.accent);
           const subtitle = subtitleFor(cls, item);
+          const status = statusLabel(item);
           return (
             <TouchableOpacity
               style={styles.txRow}
@@ -558,9 +572,8 @@ export function ActivityScreen() {
               <View style={styles.txBody}>
                 <Text style={styles.txFunc}>
                   {cls.label}
-                  {!item.success && <Text style={styles.txFailedTag}> · Failed</Text>}
-                  {item.success && isLocalUnindexed(item) && (
-                    <Text style={styles.txPendingTag}> · {statusLabel(item)}</Text>
+                  {(status === "Failed" || isLocalUnindexed(item)) && (
+                    <Text style={status === "Failed" ? styles.txFailedTag : styles.txPendingTag}> · {status}</Text>
                   )}
                 </Text>
                 <Text style={styles.txTime} numberOfLines={1} ellipsizeMode="tail">{subtitle}</Text>
@@ -619,8 +632,6 @@ const styles = StyleSheet.create({
   detailLabel: { fontSize: 15, fontWeight: "700", color: colors.fg },
   detailSubtle: { fontSize: 12, color: colors.muted, marginTop: 2 },
   statusBadge: { flexDirection: "row", alignItems: "center", gap: 4, paddingVertical: 4, paddingHorizontal: 8, borderRadius: 12 },
-  statusSuccess: { backgroundColor: colors.successSoft },
-  statusFail: { backgroundColor: colors.dangerSoft },
   statusText: { fontSize: 11, fontWeight: "600" },
   row: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: colors.line },
   rowLabel: { fontSize: 13, color: colors.muted },

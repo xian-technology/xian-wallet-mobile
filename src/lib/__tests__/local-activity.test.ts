@@ -5,6 +5,7 @@ import {
   loadLocalActivityTxs,
   makeLocalActivityTx,
   mergeActivityTxs,
+  saveLocalActivityTx,
 } from "../local-activity";
 import type { TxHistoryRecord } from "../rpc-client";
 import { classifyTx, txHistoryKwargs } from "../tx-classify";
@@ -108,6 +109,51 @@ describe("local activity fallback", () => {
     );
 
     await expect(loadLocalActivityTxs("network")).resolves.toEqual([]);
+  });
+
+  it("retains both rows when two submissions are saved concurrently", async () => {
+    let json: string | null = null;
+    jest.mocked(AsyncStorage.getItem).mockImplementation(async () => json);
+    jest.mocked(AsyncStorage.setItem).mockImplementation(async (_key, value) => {
+      json = value;
+    });
+    const first: TxHistoryRecord = {
+      tx_hash: "TX-1",
+      sender: "sender",
+      contract: "currency",
+      function: "transfer",
+      success: true,
+    };
+    const second = { ...first, tx_hash: "TX-2" };
+
+    await Promise.all([
+      saveLocalActivityTx("network", first),
+      saveLocalActivityTx("network", second),
+    ]);
+
+    await expect(loadLocalActivityTxs("network")).resolves.toEqual([second, first]);
+  });
+
+  it("can save activity again after a storage write fails", async () => {
+    let json: string | null = null;
+    jest.mocked(AsyncStorage.getItem).mockImplementation(async () => json);
+    jest.mocked(AsyncStorage.setItem)
+      .mockRejectedValueOnce(new Error("device is full"))
+      .mockImplementation(async (_key, value) => {
+        json = value;
+      });
+    const tx: TxHistoryRecord = {
+      tx_hash: "TX-1",
+      sender: "sender",
+      contract: "currency",
+      function: "transfer",
+      success: true,
+    };
+
+    await expect(saveLocalActivityTx("network", tx)).rejects.toThrow("device is full");
+    await saveLocalActivityTx("network", tx);
+
+    await expect(loadLocalActivityTxs("network")).resolves.toEqual([tx]);
   });
 
   it("classifies canonical BDS string payloads", () => {

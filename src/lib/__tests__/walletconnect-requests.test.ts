@@ -273,6 +273,23 @@ describe("WalletConnect request resolution", () => {
     expect(getWalletConnectState().requests.some((request) => request.id === id)).toBe(false);
   });
 
+  it("returns the broadcast result even if the device cannot save local activity", async () => {
+    const id = await queueSendCall();
+    const submission = { txHash: "HASH", accepted: true, finalized: false };
+    mockBroadcast.mockImplementation(async () => submission);
+    mockActivity.makeLocalActivityTx.mockReturnValueOnce({ tx_hash: submission.txHash });
+    mockActivity.saveLocalActivityTx.mockImplementationOnce(async () => {
+      throw new Error("local storage is full");
+    });
+
+    await approveWalletConnectRequest(id);
+
+    expect(mockRespondSessionRequest).toHaveBeenCalledWith({
+      topic: "topic",
+      response: { id, result: submission },
+    });
+  });
+
   it("records a dapp transaction whose execution failed as failed", async () => {
     const id = await queueSendCall();
     mockBroadcast.mockImplementation(async () => ({
@@ -333,6 +350,11 @@ describe("WalletConnect request resolution", () => {
   });
 
   it.each([
+    [
+      "an async broadcast without admission evidence as pending",
+      { txHash: "ASYNC", submitted: true, mode: "async", accepted: null, finalized: false },
+      { accepted: null, executionFailed: false, finalized: false },
+    ],
     [
       "a finalized commit with failed execution and no message",
       { txHash: "C", mode: "commit", accepted: true, finalized: true, receipt: { success: false } },

@@ -82,7 +82,7 @@ export interface TxHistoryRecord {
   envelope?: unknown;
   /** Wallet-local fallback row for nodes without indexed transaction history. */
   local?: boolean;
-  local_status?: "accepted" | "finalized";
+  local_status?: "pending" | "accepted" | "finalized";
 }
 
 export interface TxHistoryPayload {

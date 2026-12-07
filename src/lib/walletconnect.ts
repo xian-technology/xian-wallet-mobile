@@ -346,13 +346,14 @@ async function recordSubmittedTransaction(
     contract: payload.contract,
     function: payload.function,
     kwargs: payload.kwargs,
-    accepted: result.accepted === true,
+    accepted: result.accepted === null && !result.submitted ? false : result.accepted,
     finalized: result.finalized,
     executionFailed,
     message: executionFailed && result.message === undefined ? result.receipt?.message : result.message
   });
   if (localTx) {
-    await saveLocalActivityTx(activityNetworkKey(state), localTx);
+    // A device storage failure cannot change the completed broadcast result.
+    await saveLocalActivityTx(activityNetworkKey(state), localTx).catch(() => undefined);
   }
 }
 

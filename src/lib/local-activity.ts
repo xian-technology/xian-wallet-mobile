@@ -3,6 +3,7 @@ import type { TxHistoryRecord } from "./rpc-client";
 
 const LOCAL_ACTIVITY_KEY = "xian_local_activity";
 const MAX_LOCAL_ACTIVITY_PER_NETWORK = 50;
+let activityWriteTail = Promise.resolve();
 
 type LocalActivityStore = Record<string, TxHistoryRecord[]>;
 
@@ -12,7 +13,8 @@ export interface SubmittedActivityTx {
   contract: string;
   function: string;
   kwargs: Record<string, unknown>;
-  accepted: boolean;
+  /** Null when the broadcast has a hash but admission is still unknown. */
+  accepted: boolean | null;
   finalized: boolean;
   /** The transaction executed and failed: never recorded as a success. */
   executionFailed?: boolean;
@@ -83,6 +85,12 @@ async function saveStore(store: LocalActivityStore): Promise<void> {
   await AsyncStorage.setItem(LOCAL_ACTIVITY_KEY, JSON.stringify(store));
 }
 
+function localActivityStatus(input: SubmittedActivityTx): TxHistoryRecord["local_status"] {
+  if (input.finalized) return "finalized";
+  if (input.accepted === null) return "pending";
+  return input.accepted ? "accepted" : undefined;
+}
+
 export function makeLocalActivityTx(input: SubmittedActivityTx): TxHistoryRecord | null {
   const txHash = input.txHash?.trim();
   if (!txHash) {
@@ -94,7 +102,7 @@ export function makeLocalActivityTx(input: SubmittedActivityTx): TxHistoryRecord
     sender: input.sender,
     contract: input.contract,
     function: input.function,
-    success: !input.executionFailed && (input.finalized || input.accepted),
+    success: !input.executionFailed && (input.finalized || input.accepted === true),
     created_at: new Date().toISOString(),
     payload: {
       sender: input.sender,
@@ -104,7 +112,7 @@ export function makeLocalActivityTx(input: SubmittedActivityTx): TxHistoryRecord
     },
     result: input.message ? { message: sanitizeActivityValue(input.message) } : undefined,
     local: true,
-    local_status: input.finalized ? "finalized" : "accepted"
+    local_status: localActivityStatus(input)
   };
 }
 
@@ -113,21 +121,22 @@ export async function loadLocalActivityTxs(networkKey: string): Promise<TxHistor
   return store[networkKey] ?? [];
 }
 
-export async function saveLocalActivityTx(
+export function saveLocalActivityTx(
   networkKey: string,
   tx: TxHistoryRecord
 ): Promise<void> {
-  const store = await loadStore();
-  const current = store[networkKey] ?? [];
-  const txHash = normalizedActivityTxHash(tx.tx_hash);
-  store[networkKey] = [
-    tx,
-    ...current.filter(
-      (item) => normalizedActivityTxHash(item.tx_hash) !== txHash
-    )
-  ]
-    .slice(0, MAX_LOCAL_ACTIVITY_PER_NETWORK);
-  await saveStore(store);
+  const write = activityWriteTail.then(async () => {
+    const store = await loadStore();
+    const current = store[networkKey] ?? [];
+    const txHash = normalizedActivityTxHash(tx.tx_hash);
+    store[networkKey] = [
+      tx,
+      ...current.filter((item) => normalizedActivityTxHash(item.tx_hash) !== txHash)
+    ].slice(0, MAX_LOCAL_ACTIVITY_PER_NETWORK);
+    await saveStore(store);
+  });
+  activityWriteTail = write.catch(() => undefined);
+  return write;
 }
 
 function txTime(tx: TxHistoryRecord): number {
