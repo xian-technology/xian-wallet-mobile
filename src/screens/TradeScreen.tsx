@@ -40,7 +40,7 @@ import {
   type WalletDexSnapshot,
   type WalletDexTokenInfo,
 } from "../lib/dex";
-import { chiToSupply, type ChiEstimate } from "../lib/rpc-client";
+import { chiToSupply, type ChiEstimate, type SendOutcome } from "../lib/rpc-client";
 import { NATIVE_TOKEN_CONTRACT, nativeShortfallMessage, nativeSpendShortfall } from "../lib/native-fee";
 import { useWallet } from "../lib/wallet-context";
 import {
@@ -51,8 +51,8 @@ import { useTransactionReview } from "../lib/transaction-review";
 import {
   scheduleTransactionStatusToast,
   showTransactionSentToast,
+  transactionFailed,
   transactionSucceeded,
-  type TransactionNotificationResult,
 } from "../lib/transaction-notifications";
 import { errorTap, lightTap, successTap } from "../lib/haptics";
 import type { RootStackScreenProps } from "../navigation/types";
@@ -311,7 +311,7 @@ export function TradeScreen({ navigation }: RootStackScreenProps<"Trade">) {
           failed: "Approval failed.",
         }
       );
-      if (result.accepted !== false) {
+      if (result.txHash && (result.finalized || !transactionFailed(result))) {
         notifyActivityChanged({ ...result, ...call, sender: material.state.publicKey });
       }
       if (transactionSucceeded(result)) {
@@ -320,14 +320,14 @@ export function TradeScreen({ navigation }: RootStackScreenProps<"Trade">) {
         setApprovalNotice("Approval complete. Review and send the swap.");
         void refreshBalances();
       } else {
-        if (result.accepted !== null) errorTap();
+        if (transactionFailed(result)) errorTap();
         setApprovalNotice(null);
       }
     } catch (caught) {
       errorTap();
-      const result: TransactionNotificationResult = {
+      const result: SendOutcome = {
         submitted: false,
-        accepted: false,
+        admission: "unknown",
         finalized: false,
         message: caught instanceof Error ? caught.message : "Approval failed",
       };
@@ -435,7 +435,7 @@ export function TradeScreen({ navigation }: RootStackScreenProps<"Trade">) {
           failed: "Swap failed.",
         }
       );
-      if (result.accepted !== false) {
+      if (result.txHash && (result.finalized || !transactionFailed(result))) {
         notifyActivityChanged({ ...result, ...call, sender: material.state.publicKey });
       }
       if (transactionSucceeded(result)) {
@@ -447,14 +447,14 @@ export function TradeScreen({ navigation }: RootStackScreenProps<"Trade">) {
         setStep("draft");
         navigation.navigate("Main");
       } else {
-        if (result.accepted !== null) errorTap();
+        if (transactionFailed(result)) errorTap();
         setStep("review");
       }
     } catch (caught) {
       errorTap();
-      const result: TransactionNotificationResult = {
+      const result: SendOutcome = {
         submitted: false,
-        accepted: false,
+        admission: "unknown",
         finalized: false,
         message: caught instanceof Error ? caught.message : "Swap failed",
       };

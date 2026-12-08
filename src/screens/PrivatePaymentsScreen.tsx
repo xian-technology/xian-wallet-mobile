@@ -268,7 +268,7 @@ export function PrivatePaymentsScreen({
                   amount: formatPrivateXianAmount(review.amount),
                 }
               : {},
-            accepted: true,
+            admission: "unknown",
             finalized: r.receipt.finalized,
             executionFailed: !!r.receipt.failed,
           });

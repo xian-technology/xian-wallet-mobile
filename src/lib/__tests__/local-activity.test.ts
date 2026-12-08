@@ -26,7 +26,7 @@ describe("local activity fallback", () => {
         to: "receiver",
         amount: 9007199254740993n,
       },
-      accepted: true,
+      admission: "accepted",
       finalized: false,
     });
 
@@ -51,7 +51,7 @@ describe("local activity fallback", () => {
       contract: "currency",
       function: "transfer",
       kwargs: {},
-      accepted: true,
+      admission: "accepted",
       finalized: true,
       executionFailed: true,
       message: "AssertionError('Not enough coins to send.')",

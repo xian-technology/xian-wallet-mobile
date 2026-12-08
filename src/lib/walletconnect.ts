@@ -339,6 +339,8 @@ async function recordSubmittedTransaction(
   payload: Pick<XianUnsignedTransaction["payload"], "sender" | "contract" | "function" | "kwargs">,
   result: TransactionSubmission
 ): Promise<void> {
+  // An RPC refusal can echo the hash without establishing a submission to track.
+  if (!result.submitted && !result.finalized) return;
   const executionFailed = result.receipt?.success === false;
   const localTx = makeLocalActivityTx({
     txHash: result.txHash,
@@ -346,7 +348,7 @@ async function recordSubmittedTransaction(
     contract: payload.contract,
     function: payload.function,
     kwargs: payload.kwargs,
-    accepted: result.accepted === null && !result.submitted ? false : result.accepted,
+    admission: result.admission,
     finalized: result.finalized,
     executionFailed,
     message: executionFailed && result.message === undefined ? result.receipt?.message : result.message

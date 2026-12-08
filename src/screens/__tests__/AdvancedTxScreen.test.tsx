@@ -85,7 +85,7 @@ describe("AdvancedTxScreen", () => {
     mockEstimateChi.mockImplementation(async () => ({ estimated: 312, supply: 314 }));
     mockSendTransaction.mockImplementation(async () => ({
       submitted: true,
-      accepted: true,
+      admission: "accepted",
       finalized: true,
       txHash: "ABC"
     }));
@@ -130,7 +130,7 @@ describe("AdvancedTxScreen", () => {
     }));
     mockSendTransaction.mockImplementation(async () => ({
       submitted: true,
-      accepted: true,
+      admission: "accepted",
       finalized: true,
       txHash: "XYZ789"
     }));
@@ -212,7 +212,7 @@ describe("AdvancedTxScreen", () => {
         sender: "sender",
         contract: "con_token",
         function: "mint",
-        accepted: true,
+        admission: "accepted",
         finalized: true,
         kwargs: {
           count: 9007199254740993n,
@@ -232,7 +232,7 @@ describe("AdvancedTxScreen", () => {
     }));
     mockSendTransaction.mockImplementation(async () => ({
       submitted: true,
-      accepted: true,
+      admission: "accepted",
       finalized: true,
       txHash: "AUTO123"
     }));
@@ -271,7 +271,7 @@ describe("AdvancedTxScreen", () => {
     let finishEstimate!: (estimate: { estimated: number; supply: number }) => void;
     mockEstimateChi.mockImplementation(() => new Promise(resolve => { finishEstimate = resolve; }));
     mockGetContractMethods.mockImplementation(async () => []);
-    mockSendTransaction.mockImplementation(async () => ({ submitted: true, accepted: true, finalized: true }));
+    mockSendTransaction.mockImplementation(async () => ({ submitted: true, admission: "accepted", finalized: true }));
     const navigation = { navigate: jest.fn() } as unknown as React.ComponentProps<typeof AdvancedTxScreen>["navigation"];
     const route = {} as unknown as React.ComponentProps<typeof AdvancedTxScreen>["route"];
     const screen = await render(<AdvancedTxScreen navigation={navigation} route={route} />);

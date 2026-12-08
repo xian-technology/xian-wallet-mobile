@@ -8,7 +8,7 @@ import { Input } from "./Input";
 import { Button } from "./Button";
 import { useWallet } from "../lib/wallet-context";
 import { colors } from "../theme/colors";
-import type { AccountKeyRole, AccountOperation } from "@xian-tech/client";
+import type { AccountKeyRole, AccountOperation, TransactionSubmission } from "@xian-tech/client";
 
 /** File re-import is the proof of backup possession, not a confirmation checkbox. */
 export function AccountSecurity() {
@@ -46,9 +46,8 @@ export function AccountSecurity() {
             ready?: boolean;
             sender?: string;
             status?: string;
-            accepted?: boolean;
             message?: string;
-          };
+          } & Partial<Pick<TransactionSubmission, "submitted" | "admission" | "finalized">>;
       if (typeof result === "string") {
         if (!(await Sharing.isAvailableAsync()))
           throw new Error("File export is unavailable on this device.");
@@ -71,7 +70,7 @@ export function AccountSecurity() {
           result.status
             ? `Account status: ${result.status}`
             : action === "submit" || action === "retry"
-              ? result.accepted === false
+              ? !result.finalized && (result.submitted === false || result.admission === "rejected")
                 ? `Submission rejected: ${result.message ?? "Check status or archive the failed attempt."}`
                 : "Submission attempted. Check the committed account before using the new keys. Keep the previous and replacement backups until commitment is confirmed."
               : "Backup step complete."

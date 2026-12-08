@@ -114,14 +114,14 @@ describe("TradeScreen", () => {
         approved = true;
         return {
           submitted: true,
-          accepted: true,
+          admission: "accepted",
           finalized: true,
           txHash: "APPROVE123",
         };
       }
       return {
         submitted: true,
-        accepted: true,
+        admission: "accepted",
         finalized: true,
         txHash: "SWAP123",
       };

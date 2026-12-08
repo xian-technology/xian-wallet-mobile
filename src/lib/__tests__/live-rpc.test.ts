@@ -16,7 +16,7 @@ liveTest("signs, finalizes, and displays a decimal transfer through the mobile R
     kwargs: { to: recipient, amount: fixed("0.125") },
     chi: 20_000
   });
-  expect(outcome).toMatchObject({ submitted: true, accepted: true, finalized: true });
+  expect(outcome).toMatchObject({ submitted: true, admission: "accepted", finalized: true });
   expect(outcome.message).toBeUndefined();
   await expect(client.getBalanceResult(recipient)).resolves.toMatchObject({
     status: "available",

@@ -99,7 +99,8 @@ describe("XianRpcClient", () => {
     }));
     mockBroadcastTx.mockImplementation(async () => ({
       submitted: true,
-      accepted: true,
+      admission: "accepted",
+      finalized: false,
       txHash: "ABC123"
     }));
     mockWaitForTx.mockImplementation(async () => ({
@@ -132,7 +133,7 @@ describe("XianRpcClient", () => {
     });
     expect(result).toEqual({
       submitted: true,
-      accepted: true,
+      admission: "accepted",
       finalized: true,
       txHash: "ABC123",
       message: undefined
@@ -219,7 +220,8 @@ describe("XianRpcClient", () => {
     }));
     mockBroadcastTx.mockImplementation(async () => ({
       submitted: false,
-      accepted: false,
+      admission: "unknown",
+      finalized: false,
       txHash: "NOPE",
       message: "rejected"
     }));
@@ -236,7 +238,7 @@ describe("XianRpcClient", () => {
     expect(mockWaitForTx).not.toHaveBeenCalled();
     expect(result).toEqual({
       submitted: false,
-      accepted: false,
+      admission: "unknown",
       finalized: false,
       txHash: "NOPE",
       message: "rejected"
@@ -246,7 +248,7 @@ describe("XianRpcClient", () => {
   async function sendWith(submission: Record<string, unknown>, receipt?: () => Promise<unknown>) {
     mockBuildTx.mockImplementation(async () => ({ payload: { nonce: 1 } }));
     mockSignTx.mockImplementation(async () => ({ payload: { nonce: 1 }, metadata: { signature: "sig" } }));
-    mockBroadcastTx.mockImplementation(async () => submission);
+    mockBroadcastTx.mockImplementation(async () => ({ finalized: false, ...submission }));
     if (receipt) mockWaitForTx.mockImplementation(receipt);
     const client = new XianRpcClient("http://127.0.0.1:26657");
     return client.sendTransaction({
@@ -261,59 +263,71 @@ describe("XianRpcClient", () => {
   it.each([
     [
       "a CheckTx rejection",
-      { submitted: true, accepted: false, txHash: "REJ", message: "Transfer amount exceeds balance" },
+      { submitted: true, admission: "rejected", txHash: "REJ", message: "Transfer amount exceeds balance" },
       undefined,
-      { submitted: true, accepted: false, finalized: false, txHash: "REJ", message: "Transfer amount exceeds balance" }
+      { submitted: true, admission: "rejected", finalized: false, txHash: "REJ", message: "Transfer amount exceeds balance" }
     ],
     [
       "an executed failure",
-      { submitted: true, accepted: true, txHash: "FAIL" },
+      { submitted: true, admission: "accepted", txHash: "FAIL" },
       async () => ({ success: false, message: "Out of chi." }),
-      { submitted: true, accepted: true, finalized: true, executionFailed: true, txHash: "FAIL", message: "Out of chi." }
+      { submitted: true, admission: "accepted", finalized: true, executionFailed: true, txHash: "FAIL", message: "Out of chi." }
     ],
     [
       "an executed failure without a message",
-      { submitted: true, accepted: true, txHash: "FAIL" },
+      { submitted: true, admission: "accepted", txHash: "FAIL" },
       async () => ({ success: false }),
-      { submitted: true, accepted: true, finalized: true, executionFailed: true, txHash: "FAIL", message: "Transaction failed" }
+      { submitted: true, admission: "accepted", finalized: true, executionFailed: true, txHash: "FAIL", message: "Transaction failed" }
     ],
     [
       "an executed failure with an empty message",
-      { submitted: true, accepted: true, txHash: "FAIL" },
+      { submitted: true, admission: "accepted", txHash: "FAIL" },
       async () => ({ success: false, message: "" }),
-      { submitted: true, accepted: true, finalized: true, executionFailed: true, txHash: "FAIL", message: "" }
+      { submitted: true, admission: "accepted", finalized: true, executionFailed: true, txHash: "FAIL", message: "" }
     ],
     [
       "a finalized success",
-      { submitted: true, accepted: true, txHash: "OK" },
+      { submitted: true, admission: "accepted", txHash: "OK" },
       async () => ({ success: true }),
-      { submitted: true, accepted: true, finalized: true, txHash: "OK", message: undefined }
+      { submitted: true, admission: "accepted", finalized: true, txHash: "OK", message: undefined }
     ],
     [
       "a receipt that does not arrive in time",
-      { submitted: true, accepted: true, txHash: "SLOW" },
+      { submitted: true, admission: "accepted", txHash: "SLOW" },
       async () => {
         throw new Error("timed out");
       },
-      { submitted: true, accepted: true, finalized: false, txHash: "SLOW", message: undefined }
+      { submitted: true, admission: "accepted", finalized: false, txHash: "SLOW", message: undefined }
     ],
     [
       "an accepted submission without a hash",
-      { submitted: true, accepted: true },
+      { submitted: true, admission: "accepted" },
       undefined,
-      { submitted: true, accepted: true, finalized: false, txHash: undefined, message: undefined }
+      { submitted: true, admission: "accepted", finalized: false, txHash: undefined, message: undefined }
     ],
     [
       "a duplicate submission that has no confirmed receipt",
-      { submitted: true, accepted: null, txHash: "DUP", message: "tx already exists in cache" },
+      { submitted: true, admission: "unknown", txHash: "DUP", message: "tx already exists in cache" },
       async () => { throw new Error("timed out"); },
-      { submitted: true, accepted: null, finalized: false, txHash: "DUP", message: "tx already exists in cache" }
+      { submitted: true, admission: "unknown", finalized: false, txHash: "DUP", message: "tx already exists in cache" }
     ],
     [
       "a duplicate submission with a confirmed receipt",
-      { submitted: true, accepted: null, txHash: "DUP", message: "tx already exists in cache" },
+      { submitted: true, admission: "unknown", txHash: "DUP", message: "tx already exists in cache" },
       async () => ({ success: true }),
-      { submitted: true, accepted: true, finalized: true, txHash: "DUP" }
+      { submitted: true, admission: "unknown", finalized: true, txHash: "DUP" }
+    ],
+    [
+      "a mempool refusal without CheckTx evidence",
+      { submitted: false, admission: "unknown", txHash: "POOL", message: "mempool is full" },
+      undefined,
+      { submitted: false, admission: "unknown", finalized: false, txHash: "POOL", message: "mempool is full" }
+    ],
+    [
+      "an SDK-provided committed receipt alongside rejected admission",
+      { submitted: false, admission: "rejected", finalized: true, receipt: { success: true, txHash: "DONE" } },
+      undefined,
+      { submitted: false, admission: "rejected", finalized: true, txHash: "DONE" }
     ]
   ])("reports %s", async (_case, submission, receipt, outcome) => {
     expect(await sendWith(submission, receipt)).toEqual(outcome);

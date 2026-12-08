@@ -163,7 +163,7 @@ describe("mobile hybrid custody with real SDK cryptography", () => {
         record = tx.payload.kwargs.record;
         return {
           submitted: true,
-          accepted: true,
+          admission: "accepted",
           finalized: false,
           mode: "checktx",
           nonce: tx.payload.nonce,
@@ -312,7 +312,7 @@ it("registers a strict native account and restores its durable sender after lock
     expect(tx.payload.function).toBe("create");
     expect(mockStoredState?.encryptedAccountVault).toBeTruthy();
     record = tx.payload.kwargs.record;
-    return { submitted: true, accepted: true, finalized: false, mode: "checktx",
+    return { submitted: true, admission: "accepted", finalized: false, mode: "checktx",
       nonce: tx.payload.nonce, chiSupplied: tx.payload.chi_supplied, response: {} };
   });
   try {

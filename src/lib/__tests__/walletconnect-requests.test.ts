@@ -240,6 +240,7 @@ describe("WalletConnect request resolution", () => {
     mockStorage.upsertTrustedDappPolicy.mockClear();
     mockProvider.createXianDappPolicyForRequest.mockClear();
     mockProvider.findMatchingXianDappPolicy.mockClear();
+    mockActivity.makeLocalActivityTx.mockClear();
   });
 
   it("refuses an intent for another chain even when the WalletConnect session chain is approved", async () => {
@@ -247,7 +248,7 @@ describe("WalletConnect request resolution", () => {
       contract: "currency", function: "transfer", kwargs: { to: "bob", amount: 5 },
       chi: 1000, chainId: "another-chain"
     });
-    mockBroadcast.mockImplementation(async () => ({ accepted: true, finalized: false }));
+    mockBroadcast.mockImplementation(async () => ({ submitted: true, admission: "accepted", finalized: false }));
     await expect(approveWalletConnectRequest(id)).rejects.toThrow("intent chain does not match");
     expect(mockBroadcast).not.toHaveBeenCalled();
   });
@@ -262,20 +263,20 @@ describe("WalletConnect request resolution", () => {
     expect(mockBroadcast).toHaveBeenCalledTimes(1);
 
     await rejectWalletConnectRequest(id);
-    broadcast.resolve({ txHash: "HASH", accepted: true, finalized: false });
+    broadcast.resolve({ txHash: "HASH", submitted: true, admission: "accepted", finalized: false });
     await approval;
 
     expect(mockRespondSessionRequest).toHaveBeenCalledTimes(1);
     expect(mockRespondSessionRequest).toHaveBeenCalledWith({
       topic: "topic",
-      response: { id, result: { txHash: "HASH", accepted: true, finalized: false } },
+      response: { id, result: { txHash: "HASH", submitted: true, admission: "accepted", finalized: false } },
     });
     expect(getWalletConnectState().requests.some((request) => request.id === id)).toBe(false);
   });
 
   it("returns the broadcast result even if the device cannot save local activity", async () => {
     const id = await queueSendCall();
-    const submission = { txHash: "HASH", accepted: true, finalized: false };
+    const submission = { txHash: "HASH", submitted: true, admission: "accepted", finalized: false };
     mockBroadcast.mockImplementation(async () => submission);
     mockActivity.makeLocalActivityTx.mockReturnValueOnce({ tx_hash: submission.txHash });
     mockActivity.saveLocalActivityTx.mockImplementationOnce(async () => {
@@ -294,7 +295,7 @@ describe("WalletConnect request resolution", () => {
     const id = await queueSendCall();
     mockBroadcast.mockImplementation(async () => ({
       txHash: "FAILED",
-      accepted: true,
+      submitted: true, admission: "accepted",
       finalized: true,
       receipt: { success: false, message: "AssertionError('Not enough coins to send.')" },
     }));
@@ -336,7 +337,7 @@ describe("WalletConnect request resolution", () => {
       state: { ...WALLET_STATE, activeNetworkId: "net", networkPresets },
       privateKey: "11".repeat(32),
     })) as never);
-    mockBroadcast.mockImplementation(async () => ({ txHash: "H", accepted: true, finalized: false }));
+    mockBroadcast.mockImplementation(async () => ({ txHash: "H", submitted: true, admission: "accepted", finalized: false }));
 
     const approval = approveWalletConnectRequest(id);
 
@@ -352,22 +353,22 @@ describe("WalletConnect request resolution", () => {
   it.each([
     [
       "an async broadcast without admission evidence as pending",
-      { txHash: "ASYNC", submitted: true, mode: "async", accepted: null, finalized: false },
-      { accepted: null, executionFailed: false, finalized: false },
+      { txHash: "ASYNC", submitted: true, mode: "async", admission: "unknown", finalized: false },
+      { admission: "unknown", executionFailed: false, finalized: false },
     ],
     [
       "a finalized commit with failed execution and no message",
-      { txHash: "C", mode: "commit", accepted: true, finalized: true, receipt: { success: false } },
+      { txHash: "C", mode: "commit", submitted: true, admission: "accepted", finalized: true, receipt: { success: false } },
       { executionFailed: true, finalized: true, message: undefined },
     ],
     [
       "a commit broadcast awaiting finality",
-      { txHash: "P", mode: "commit", accepted: true, finalized: false },
+      { txHash: "P", mode: "commit", submitted: true, admission: "accepted", finalized: false },
       { executionFailed: false, finalized: false, message: undefined },
     ],
     [
       "a successful receipt that carries a message",
-      { txHash: "S", accepted: true, finalized: true, receipt: { success: true, message: "note" } },
+      { txHash: "S", submitted: true, admission: "accepted", finalized: true, receipt: { success: true, message: "note" } },
       { executionFailed: false, message: undefined },
     ],
   ])("records %s", async (_case, submission, recorded) => {
@@ -379,6 +380,17 @@ describe("WalletConnect request resolution", () => {
     expect(mockActivity.makeLocalActivityTx).toHaveBeenLastCalledWith(expect.objectContaining(recorded));
   });
 
+  it("returns the mempool refusal without journaling the echoed hash", async () => {
+    const id = await queueSendCall();
+    const result = { txHash: "POOL", submitted: false, admission: "unknown", finalized: false };
+    mockBroadcast.mockImplementation(async () => result);
+
+    await approveWalletConnectRequest(id);
+
+    expect(mockActivity.makeLocalActivityTx).not.toHaveBeenCalled();
+    expect(mockRespondSessionRequest).toHaveBeenCalledWith({ topic: "topic", response: { id, result } });
+  });
+
   it("executes a request once when approval is triggered twice", async () => {
     const id = await queueSendCall();
     const broadcast = deferred<unknown>();
@@ -387,7 +399,7 @@ describe("WalletConnect request resolution", () => {
     const first = approveWalletConnectRequest(id);
     const second = approveWalletConnectRequest(id);
     await expect(second).rejects.toThrow("already being processed");
-    broadcast.resolve({ txHash: "HASH", accepted: true, finalized: false });
+    broadcast.resolve({ txHash: "HASH", submitted: true, admission: "accepted", finalized: false });
     await first;
 
     expect(mockBroadcast).toHaveBeenCalledTimes(1);
@@ -504,7 +516,7 @@ describe("WalletConnect request resolution", () => {
     mockEstimateChi.mockImplementation(async () => {
       throw new Error("simulation unavailable");
     });
-    mockBroadcast.mockImplementation(async () => ({ accepted: true, finalized: false }));
+    mockBroadcast.mockImplementation(async () => ({ submitted: true, admission: "accepted", finalized: false }));
     const id = await queueSendCall({ contract: "currency", function: "transfer", kwargs: {} });
 
     expect(queuedRequest(id)?.trustSuggestion).toBeUndefined();
@@ -519,7 +531,7 @@ describe("WalletConnect request resolution", () => {
   });
 
   it("creates a trust rule for an approved request with chi", async () => {
-    mockBroadcast.mockImplementation(async () => ({ accepted: true, finalized: false }));
+    mockBroadcast.mockImplementation(async () => ({ submitted: true, admission: "accepted", finalized: false }));
     const id = await queueSendCall();
 
     const policy = { id: "rule-1", maxChi: 5000 };
@@ -623,7 +635,7 @@ describe("WalletConnect request resolution", () => {
   });
 
   it("answers a request that matches a capped trust rule without queueing it", async () => {
-    mockBroadcast.mockImplementation(async () => ({ txHash: "AUTO", accepted: true, finalized: false }));
+    mockBroadcast.mockImplementation(async () => ({ txHash: "AUTO", submitted: true, admission: "accepted", finalized: false }));
     mockProvider.findMatchingXianDappPolicy.mockImplementationOnce(() => ({
       matched: true,
       policy: { id: "rule" },
@@ -644,7 +656,7 @@ describe("WalletConnect request resolution", () => {
 
     expect(mockRespondSessionRequest).toHaveBeenCalledWith({
       topic: "topic",
-      response: { id, result: { txHash: "AUTO", accepted: true, finalized: false } },
+      response: { id, result: { txHash: "AUTO", submitted: true, admission: "accepted", finalized: false } },
     });
     expect(mockStorage.touchTrustedDappPolicy).toHaveBeenCalledWith("rule");
     expect(queuedRequest(id)).toBeUndefined();

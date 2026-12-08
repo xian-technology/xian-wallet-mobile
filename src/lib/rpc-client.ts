@@ -82,7 +82,7 @@ export interface TxHistoryRecord {
   envelope?: unknown;
   /** Wallet-local fallback row for nodes without indexed transaction history. */
   local?: boolean;
-  local_status?: "pending" | "accepted" | "finalized";
+  local_status?: "pending" | "accepted" | "rejected" | "finalized";
 }
 
 export interface TxHistoryPayload {
@@ -126,22 +126,18 @@ export interface RpcClientOptions {
 }
 
 /** What a wallet send reports: admission, and execution once its receipt arrived. */
-export interface SendOutcome {
-  submitted: boolean;
-  accepted: boolean | null;
-  finalized: boolean;
+export interface SendOutcome extends Pick<TransactionSubmission, "submitted" | "admission" | "finalized" | "txHash"> {
   executionFailed?: boolean;
-  txHash?: string;
   message?: string;
 }
 
-/** An admitted send is finalized when its receipt arrives, even if execution failed. */
-function executedOutcome(txHash: string | undefined, receipt: TransactionReceipt): SendOutcome {
+/** A receipt establishes execution independently of the observed admission. */
+function executedOutcome(submission: TransactionSubmission, receipt: TransactionReceipt): SendOutcome {
   const outcome = {
-    submitted: true,
-    accepted: true,
+    submitted: submission.submitted,
+    admission: submission.admission,
     finalized: true,
-    txHash
+    txHash: submission.txHash ?? receipt.txHash
   };
   if (receipt.success === false) {
     return { ...outcome, executionFailed: true, message: String(receipt.message ?? "Transaction failed") };
@@ -477,14 +473,15 @@ export class XianRpcClient {
     chi: number | bigint;
   }): Promise<SendOutcome> {
     const submission = await this.sendCall({ ...opts, mode: "checktx" });
-    if (submission.submitted && submission.accepted !== false) {
+    if (submission.receipt) return executedOutcome(submission, submission.receipt);
+    if (submission.submitted && submission.admission !== "rejected") {
       const receipt = await this.receiptWithin(submission.txHash, 10_000);
-      if (receipt) return executedOutcome(submission.txHash, receipt);
+      if (receipt) return executedOutcome(submission, receipt);
     }
     return {
       submitted: submission.submitted,
-      accepted: submission.submitted ? submission.accepted : false,
-      finalized: false,
+      admission: submission.admission,
+      finalized: submission.finalized,
       txHash: submission.txHash,
       message: normalizeMessage(submission.message)
     };

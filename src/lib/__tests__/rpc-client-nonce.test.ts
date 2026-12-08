@@ -52,7 +52,7 @@ describe("mobile automatic nonce ownership", () => {
       kwargs: { to: "ab".repeat(32), amount: 1 }, chi: 500
     });
     const results = await Promise.all([send(first), send(second)]);
-    expect(results.map((result) => result.accepted)).toEqual([true, true]);
+    expect(results.map((result) => result.admission)).toEqual(["accepted", "accepted"]);
     expect(nonces).toEqual([7, 8]);
   });
 

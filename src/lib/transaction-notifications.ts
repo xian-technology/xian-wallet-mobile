@@ -1,13 +1,5 @@
 import type { ToastIcon, ToastTone, WalletContextValue } from "./wallet-context";
-
-export interface TransactionNotificationResult {
-  submitted: boolean;
-  accepted: boolean | null;
-  finalized: boolean;
-  executionFailed?: boolean;
-  txHash?: string;
-  message?: unknown;
-}
+import type { SendOutcome } from "./rpc-client";
 
 interface TransactionNotificationLabels {
   sent?: string;
@@ -56,20 +48,21 @@ function transactionAction(dashboardUrl: string | undefined, txHash: string | un
 export const OUT_OF_CHI_MESSAGE =
   "Out of chi: the chain state changed since the estimate. Review the transaction and try again.";
 
-function failureMessage(result: TransactionNotificationResult): string | undefined {
-  const message = typeof result.message === "string" ? result.message.trim() : "";
+function failureMessage(result: SendOutcome): string | undefined {
+  const message = result.message?.trim();
   if (!message) return undefined;
   // Wallets supply the simulated chi plus a small margin, so running out of it means the
   // state moved between the estimate and execution.
   return /out of chi/i.test(message) ? OUT_OF_CHI_MESSAGE : message;
 }
 
-function transactionFailed(result: TransactionNotificationResult): boolean {
-  return result.executionFailed === true || result.accepted === false || !result.submitted;
+export function transactionFailed(result: SendOutcome): boolean {
+  if (result.finalized) return result.executionFailed === true;
+  return !result.submitted || result.admission === "rejected";
 }
 
 function finalStatus(
-  result: TransactionNotificationResult,
+  result: SendOutcome,
   labels: TransactionNotificationLabels = {}
 ): {
   message: string;
@@ -92,7 +85,7 @@ function finalStatus(
       icon: "success",
     };
   }
-  if (result.accepted === true) {
+  if (result.admission === "accepted") {
     return {
       message: labels.accepted ?? "Transaction accepted.",
       tone: "success",
@@ -102,14 +95,14 @@ function finalStatus(
   return { message: "Transaction pending.", tone: "info", icon: "info" };
 }
 
-export function transactionSucceeded(result: TransactionNotificationResult): boolean {
-  return !transactionFailed(result) && (result.finalized || result.accepted === true);
+export function transactionSucceeded(result: SendOutcome): boolean {
+  return !transactionFailed(result) && (result.finalized || result.admission === "accepted");
 }
 
 export function showTransactionSentToast(
   showToast: ShowToast,
   dashboardUrl: string | undefined,
-  result: TransactionNotificationResult,
+  result: SendOutcome,
   labels: TransactionNotificationLabels = {}
 ): boolean {
   if (!result.submitted) {
@@ -128,7 +121,7 @@ export function showTransactionSentToast(
 export function scheduleTransactionStatusToast(
   showToast: ShowToast,
   dashboardUrl: string | undefined,
-  result: TransactionNotificationResult,
+  result: SendOutcome,
   delayMs: number,
   labels: TransactionNotificationLabels = {}
 ): ReturnType<typeof setTimeout> | null {

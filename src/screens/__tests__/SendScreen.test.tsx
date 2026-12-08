@@ -133,7 +133,7 @@ describe("SendScreen", () => {
   it("reviews and sends the transfer whose fee was estimated while the draft was edited", async () => {
     let finish!: (value: { estimated: number; supply: number }) => void;
     mockEstimateChi.mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
-    mockSendTransaction.mockImplementation(async () => ({ submitted: true, accepted: true, finalized: true }));
+    mockSendTransaction.mockImplementation(async () => ({ submitted: true, admission: "accepted", finalized: true }));
     const screen = await render(<SendScreen navigation={{ navigate: jest.fn() } as never} route={{ params: { token: "currency" } } as never} />);
 
     await fireEvent.changeText(screen.getByPlaceholderText("Wallet address"), "ab".repeat(32));
@@ -176,7 +176,7 @@ describe("SendScreen", () => {
   it("reviews and submits the spendable lowercase spelling of a mixed-case address", async () => {
     mockEstimateChi.mockImplementation(async () => ({ estimated: 12, supply: 14 }));
     mockSendTransaction.mockImplementation(async () => ({
-      submitted: true, accepted: true, finalized: true, txHash: "CANONICAL"
+      submitted: true, admission: "accepted", finalized: true, txHash: "CANONICAL"
     }));
     const navigation = { navigate: jest.fn() } as unknown as React.ComponentProps<typeof SendScreen>["navigation"];
     const route = { params: { token: "currency" } } as unknown as React.ComponentProps<typeof SendScreen>["route"];
@@ -195,12 +195,12 @@ describe("SendScreen", () => {
   });
 
   it.each([
-    ["failed", { accepted: true, finalized: true, executionFailed: true }],
-    ["pending", { accepted: null, finalized: false }]
+    ["failed", { submitted: true, admission: "unknown", finalized: true, executionFailed: true }],
+    ["pending", { submitted: true, admission: "unknown", finalized: false }]
   ])("keeps the %s transaction in activity and leaves the transfer under review", async (_status, outcome) => {
     mockEstimateChi.mockImplementation(async () => ({ estimated: 12, supply: 14 }));
     mockSendTransaction.mockImplementation(async () => ({
-      submitted: true, txHash: "SENT", ...outcome
+      txHash: "SENT", ...outcome
     }));
     const navigate = jest.fn();
     const screen = await render(<SendScreen navigation={{ navigate } as never} route={{ params: { token: "currency" } } as never} />);
@@ -247,7 +247,7 @@ describe("SendScreen", () => {
     }));
     mockSendTransaction.mockImplementation(async () => ({
       submitted: true,
-      accepted: true,
+      admission: "accepted",
       finalized: true,
       txHash: "ABC123"
     }));
@@ -325,7 +325,7 @@ describe("SendScreen", () => {
         sender: "sender",
         contract: "currency",
         function: "transfer",
-        accepted: true,
+        admission: "accepted",
         finalized: true,
         kwargs: {
           to: "ab".repeat(32),
@@ -342,7 +342,7 @@ describe("SendScreen", () => {
     }));
     mockSendTransaction.mockImplementation(async () => ({
       submitted: true,
-      accepted: true,
+      admission: "accepted",
       finalized: true,
       txHash: "DEC123"
     }));

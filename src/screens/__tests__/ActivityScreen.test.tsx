@@ -32,7 +32,7 @@ describe("ActivityScreen network changes", () => {
       contract: "con_first",
       function: "record",
       kwargs: {},
-      accepted: null,
+      admission: "unknown",
       finalized: false,
     });
     mockUseWallet.mockReturnValue({

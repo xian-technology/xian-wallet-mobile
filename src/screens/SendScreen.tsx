@@ -20,7 +20,7 @@ import { Input } from "../components/Input";
 import { Card } from "../components/Card";
 import { TokenAvatar } from "../components/TokenAvatar";
 import { AppDialog } from "../components/AppDialog";
-import { chiToSupply, type ChiEstimate } from "../lib/rpc-client";
+import { chiToSupply, type ChiEstimate, type SendOutcome } from "../lib/rpc-client";
 import { NATIVE_TOKEN_CONTRACT, nativeShortfallMessage, nativeSpendShortfall } from "../lib/native-fee";
 import { useWallet } from "../lib/wallet-context";
 import { useTransactionReview } from "../lib/transaction-review";
@@ -35,8 +35,8 @@ import {
 import {
   scheduleTransactionStatusToast,
   showTransactionSentToast,
+  transactionFailed,
   transactionSucceeded,
-  type TransactionNotificationResult,
 } from "../lib/transaction-notifications";
 import type { RootStackScreenProps } from "../navigation/types";
 
@@ -143,7 +143,7 @@ export function SendScreen({ navigation, route }: RootStackScreenProps<"Send">) 
       const r = await rpc.sendTransaction({ privateKey: material.privateKey, ...call, chi: chiToSupply(estimate) });
       const sentShown = showTransactionSentToast(showToast, state.dashboardUrl, r);
       scheduleTransactionStatusToast(showToast, state.dashboardUrl, r, sentShown ? 1600 : 0);
-      if (r.accepted !== false) {
+      if (r.txHash && (r.finalized || !transactionFailed(r))) {
         notifyActivityChanged({ ...r, ...call, sender: material.state.publicKey });
       }
       if (transactionSucceeded(r)) {
@@ -153,14 +153,14 @@ export function SendScreen({ navigation, route }: RootStackScreenProps<"Send">) 
         setTo("");
         setAmount("");
         navigation.navigate("Main");
-      } else if (r.accepted !== null) {
+      } else if (transactionFailed(r)) {
         errorTap();
       }
     } catch (e) {
       errorTap();
-      const r: TransactionNotificationResult = {
+      const r: SendOutcome = {
         submitted: false,
-        accepted: false,
+        admission: "unknown",
         finalized: false,
         message: e instanceof Error ? e.message : "Failed",
       };

@@ -1,5 +1,5 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import type { TxHistoryRecord } from "./rpc-client";
+import type { SendOutcome, TxHistoryRecord } from "./rpc-client";
 
 const LOCAL_ACTIVITY_KEY = "xian_local_activity";
 const MAX_LOCAL_ACTIVITY_PER_NETWORK = 50;
@@ -7,17 +7,11 @@ let activityWriteTail = Promise.resolve();
 
 type LocalActivityStore = Record<string, TxHistoryRecord[]>;
 
-export interface SubmittedActivityTx {
-  txHash?: string;
+export interface SubmittedActivityTx extends Pick<SendOutcome, "txHash" | "admission" | "finalized" | "executionFailed"> {
   sender: string;
   contract: string;
   function: string;
   kwargs: Record<string, unknown>;
-  /** Null when the broadcast has a hash but admission is still unknown. */
-  accepted: boolean | null;
-  finalized: boolean;
-  /** The transaction executed and failed: never recorded as a success. */
-  executionFailed?: boolean;
   message?: unknown;
 }
 
@@ -87,8 +81,7 @@ async function saveStore(store: LocalActivityStore): Promise<void> {
 
 function localActivityStatus(input: SubmittedActivityTx): TxHistoryRecord["local_status"] {
   if (input.finalized) return "finalized";
-  if (input.accepted === null) return "pending";
-  return input.accepted ? "accepted" : undefined;
+  return input.admission === "unknown" ? "pending" : input.admission;
 }
 
 export function makeLocalActivityTx(input: SubmittedActivityTx): TxHistoryRecord | null {
@@ -102,7 +95,7 @@ export function makeLocalActivityTx(input: SubmittedActivityTx): TxHistoryRecord
     sender: input.sender,
     contract: input.contract,
     function: input.function,
-    success: !input.executionFailed && (input.finalized || input.accepted === true),
+    success: !input.executionFailed && (input.finalized || input.admission === "accepted"),
     created_at: new Date().toISOString(),
     payload: {
       sender: input.sender,
