@@ -84,6 +84,12 @@ function localActivityStatus(input: SubmittedActivityTx): TxHistoryRecord["local
   return input.admission === "unknown" ? "pending" : input.admission;
 }
 
+const LOCAL_ACTIVITY_ORDER = ["pending", "rejected", "accepted", "finalized"] as const;
+
+function localActivityRank(tx: TxHistoryRecord): number {
+  return LOCAL_ACTIVITY_ORDER.indexOf(tx.local_status ?? "pending");
+}
+
 export function makeLocalActivityTx(input: SubmittedActivityTx): TxHistoryRecord | null {
   const txHash = input.txHash?.trim();
   if (!txHash) {
@@ -122,9 +128,12 @@ export function saveLocalActivityTx(
     const store = await loadStore();
     const current = store[networkKey] ?? [];
     const txHash = normalizedActivityTxHash(tx.tx_hash);
+    const matches = (item: TxHistoryRecord) => normalizedActivityTxHash(item.tx_hash) === txHash;
+    const previous = current.find(matches);
+    if (previous && localActivityRank(previous) > localActivityRank(tx)) return;
     store[networkKey] = [
-      tx,
-      ...current.filter((item) => normalizedActivityTxHash(item.tx_hash) !== txHash)
+      { ...tx, created_at: previous?.created_at ?? tx.created_at },
+      ...current.filter((item) => !matches(item))
     ].slice(0, MAX_LOCAL_ACTIVITY_PER_NETWORK);
     await saveStore(store);
   });
@@ -154,17 +163,17 @@ export function mergeActivityTxs(
   const indexedHashes = new Set(
     indexedTxs.map((tx) => normalizedActivityTxHash(tx.tx_hash))
   );
-  const seenLocalHashes = new Set<string>();
-  const dedupedLocalTxs = localTxs.filter((tx) => {
+  const localByHash = new Map<string, TxHistoryRecord>();
+  for (const tx of localTxs) {
     const txHash = normalizedActivityTxHash(tx.tx_hash);
-    if (indexedHashes.has(txHash) || seenLocalHashes.has(txHash)) {
-      return false;
+    if (indexedHashes.has(txHash)) continue;
+    const previous = localByHash.get(txHash);
+    if (!previous || localActivityRank(tx) > localActivityRank(previous)) {
+      localByHash.set(txHash, tx);
     }
-    seenLocalHashes.add(txHash);
-    return true;
-  });
+  }
   return [
-    ...dedupedLocalTxs,
+    ...localByHash.values(),
     ...indexedTxs
   ].sort((left, right) => txTime(right) - txTime(left));
 }

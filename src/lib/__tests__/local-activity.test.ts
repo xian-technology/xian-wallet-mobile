@@ -15,6 +15,14 @@ jest.mock("@react-native-async-storage/async-storage", () => ({
   setItem: jest.fn(),
 }));
 
+function mockActivityStorage() {
+  let json: string | null = null;
+  jest.mocked(AsyncStorage.getItem).mockImplementation(async () => json);
+  jest.mocked(AsyncStorage.setItem).mockImplementation(async (_key, value) => {
+    json = value;
+  });
+}
+
 describe("local activity fallback", () => {
   it("builds a JSON-safe local transaction row", () => {
     const tx = makeLocalActivityTx({
@@ -112,11 +120,7 @@ describe("local activity fallback", () => {
   });
 
   it("retains both rows when two submissions are saved concurrently", async () => {
-    let json: string | null = null;
-    jest.mocked(AsyncStorage.getItem).mockImplementation(async () => json);
-    jest.mocked(AsyncStorage.setItem).mockImplementation(async (_key, value) => {
-      json = value;
-    });
+    mockActivityStorage();
     const first: TxHistoryRecord = {
       tx_hash: "TX-1",
       sender: "sender",
@@ -132,6 +136,50 @@ describe("local activity fallback", () => {
     ]);
 
     await expect(loadLocalActivityTxs("network")).resolves.toEqual([second, first]);
+  });
+
+  it("keeps a failed committed receipt when a later submission reports only admission", async () => {
+    mockActivityStorage();
+    const receipt: TxHistoryRecord = {
+      tx_hash: "TX-1",
+      sender: "sender",
+      contract: "currency",
+      function: "transfer",
+      success: false,
+      created_at: "2026-12-10T00:00:01.000Z",
+      local_status: "finalized",
+      result: { message: "Out of chi." }
+    };
+    const admitted: TxHistoryRecord = {
+      ...receipt, tx_hash: "tx-1", success: true, created_at: "2026-12-10T00:00:00.000Z",
+      local_status: "accepted", result: undefined
+    };
+
+    await saveLocalActivityTx("network", admitted);
+    await saveLocalActivityTx("network", receipt);
+    await saveLocalActivityTx("network", admitted);
+
+    await expect(loadLocalActivityTxs("network")).resolves.toEqual([{ ...receipt, created_at: admitted.created_at }]);
+    expect(mergeActivityTxs([], [admitted, receipt])).toEqual([receipt]);
+  });
+
+  it("keeps the newest local details when observations report the same status", async () => {
+    mockActivityStorage();
+    const previous: TxHistoryRecord = {
+      tx_hash: "TX-1",
+      sender: "sender",
+      contract: "currency",
+      function: "transfer",
+      success: false,
+      local_status: "finalized",
+    };
+    const latest = { ...previous, result: { message: "Out of chi." } };
+
+    await saveLocalActivityTx("network", previous);
+    expect(mergeActivityTxs([], [latest, previous])).toEqual([latest]);
+
+    await saveLocalActivityTx("network", latest);
+    await expect(loadLocalActivityTxs("network")).resolves.toEqual([latest]);
   });
 
   it("can save activity again after a storage write fails", async () => {
