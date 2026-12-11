@@ -82,7 +82,7 @@ app covers:
 | Send token transfer | `Send` | estimates chi, submits transfer, refreshes balances |
 | Swap tokens | `Trade` | in-wallet DEX swap through `con_dex` with reserve-based quotes, slippage, deadline, and automatic approval |
 | Inspect balances | `Home`, `TokenDetail` | reads token balances through `@xian-tech/client` |
-| Review activity | `Activity` | pulls indexed transaction history where available |
+| Review activity | `Activity` | shows indexed history and local pending submissions, including signed private payments |
 | Manage networks | `Networks`, `Settings` | stores RPC / dashboard presets and switches active network |
 | Advanced contract call | `AdvancedTx` | loads contract methods, validates kwargs JSON, estimates chi, sends tx |
 | WalletConnect dapps | `Apps`, walletconnect lib | pair via QR or `wc:` URI, approve required-only Xian scopes, enforce each live session request, and disconnect sessions |

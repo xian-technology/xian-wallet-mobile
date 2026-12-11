@@ -12,6 +12,7 @@ import {
   loadUnlockedWalletMaterial,
   privateSessionGeneration,
 } from "./wallet-controller";
+import { activityNetworkKey, makeLocalActivityTx, saveLocalActivityTx } from "./local-activity";
 import { replaceWalletStateIfUnchanged } from "./storage";
 import { rpcClientForState } from "./network-client";
 
@@ -128,6 +129,20 @@ export function createPrivatePayments(
         onPreparedTransaction: async (p) => {
           await guard();
           await persist(p);
+          const activity = makeLocalActivityTx({
+            ...call,
+            kwargs: call.contract === "currency" && call.function === "approve"
+              ? { to: call.kwargs.to, amount: call.kwargs.amount }
+              : {},
+            sender: state.publicKey,
+            txHash: p.txHash,
+            admission: "unknown",
+            finalized: false,
+          });
+          if (activity) {
+            await saveLocalActivityTx(activityNetworkKey(state), activity).catch(() => undefined);
+          }
+          await guard();
         },
       });
       return privatePaymentReceipt(result);

@@ -1,5 +1,6 @@
 import { createPrivatePayments } from "../private-payments";
 import { privateHistoryOptions, type PrivateNodePin, type PrivateWalletPlatform } from "@xian-tech/client/matrict-product";
+import { saveLocalActivityTx } from "../local-activity";
 
 let mockPlatform: PrivateWalletPlatform;
 const mockSend = jest.fn();
@@ -29,6 +30,10 @@ jest.mock("../wallet-controller", () => ({
 }));
 jest.mock("../storage", () => ({ replaceWalletStateIfUnchanged: jest.fn() }));
 jest.mock("../network-client", () => ({ rpcClientForState: () => ({ sendCall: mockSend, estimatePrivateAllowance: mockEstimate }) }));
+jest.mock("../local-activity", () => ({
+  ...jest.requireActual("../local-activity"),
+  saveLocalActivityTx: jest.fn(async () => undefined),
+}));
 
 it("rejects a withdrawal over the selected network's maximum before proving or signing", async () => {
   const prove = jest.fn();
@@ -69,4 +74,26 @@ it("invalidates old reviews before local signing when an account or screen leave
   await expect(mockPlatform.send({ contract: "currency", function: "approve", kwargs: {} }, 450, guard, persisted)).rejects.toThrow("stale context");
   expect(signed).not.toHaveBeenCalled(); expect(persisted).not.toHaveBeenCalled();
   product.dispose(); await expect(mockPlatform.identity()).rejects.toThrow("screen changed");
+});
+
+it("keeps a private approval in Activity when its receipt wait expires", async () => {
+  createPrivatePayments(jest.fn());
+  const hash = "B".repeat(64);
+  const persist = jest.fn(async () => undefined);
+  mockSend.mockImplementationOnce(async ({ onPreparedTransaction }) => {
+    await onPreparedTransaction({ txHash: hash });
+    expect(persist).toHaveBeenCalledWith({ txHash: hash });
+    expect(saveLocalActivityTx).toHaveBeenCalledWith(
+      `local|http://localhost|${"a".repeat(64)}`,
+      expect.objectContaining({
+        tx_hash: hash, contract: "con_native_shielded_pool", function: "pay",
+        local_status: "pending", payload: expect.objectContaining({ kwargs: {} }),
+      }),
+    );
+    throw Error("receipt lookup timed out");
+  });
+
+  await expect(mockPlatform.send({
+    contract: "con_native_shielded_pool", function: "pay", kwargs: { amount: "5" },
+  }, 450, async () => undefined, persist)).rejects.toThrow("receipt lookup timed out");
 });

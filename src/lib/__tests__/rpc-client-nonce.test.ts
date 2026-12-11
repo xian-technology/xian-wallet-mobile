@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, jest } from "@jest/globals";
+import { createHash } from "node:crypto";
 import { decodeSubmittedTransaction, type XianSignedTransaction } from "@xian-tech/client";
 import { XianRpcClient } from "../rpc-client";
 import { rpcClientForState } from "../network-client";
@@ -35,14 +36,17 @@ describe("mobile automatic nonce ownership", () => {
       if (url.pathname === "/" && init?.method === "POST" && typeof init.body === "string") {
         const request = JSON.parse(init.body) as { method: string; params: { tx: string } };
         expect(request.method).toBe("broadcast_tx_sync");
-        const transaction = decodeSubmittedTransaction(Buffer.from(request.params.tx, "base64"), "xian_vm_v2") as XianSignedTransaction;
+        const bytes = Buffer.from(request.params.tx, "base64");
+        const transaction = decodeSubmittedTransaction(bytes, "xian_vm_v2") as XianSignedTransaction;
         const nonce = Number(transaction.payload.nonce);
         nonces.push(nonce);
         const code = nonce === nextNonce ? 0 : 1;
         if (code === 0) nextNonce++;
-        return json({ result: { code, hash: "hash-" + nonce, log: "bad nonce" } });
+        const hash = createHash("sha256").update(bytes).digest("hex").toUpperCase();
+        return json({ result: { code, hash, log: "bad nonce" } });
       }
-      return json({ result: { hash: url.searchParams.get("hash"), tx_result: { code: 0 } } });
+      expect(url.pathname).toBe("/tx");
+      return json({ result: { hash: url.searchParams.get("hash")?.slice(2), height: "1", tx_result: { code: 0 } } });
     }) as unknown as typeof fetch;
     const network = { rpcUrl: "http://127.0.0.1:27657", networkPresets: [] };
     const first = shared ? rpcClientForState(network) : new XianRpcClient("http://127.0.0.1:26657");
@@ -53,6 +57,7 @@ describe("mobile automatic nonce ownership", () => {
     });
     const results = await Promise.all([send(first), send(second)]);
     expect(results.map((result) => result.admission)).toEqual(["accepted", "accepted"]);
+    expect(results.map((result) => result.finalized)).toEqual([true, true]);
     expect(nonces).toEqual([7, 8]);
   });
 
