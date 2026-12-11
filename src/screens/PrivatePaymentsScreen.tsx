@@ -35,6 +35,7 @@ import { createPrivatePayments } from "../lib/private-payments";
 import { PrivateEngine } from "../private/PrivateEngine";
 import type { PrivateEngineBridge } from "../private/bridge";
 import { useWallet } from "../lib/wallet-context";
+import { activityNetworkKey, finalizeLocalActivityTx } from "../lib/local-activity";
 import type { RootStackScreenProps, PrivateSection } from "../navigation/types";
 
 const operationTitle: Record<PrivatePaymentOperation, string> = {
@@ -283,7 +284,13 @@ export function PrivatePaymentsScreen({
               "Allowance finalized. Review the deposit to move your XIAN.",
             );
           }
-        } else notifyActivityChanged();
+        } else {
+          if (r.receipt.finalized) {
+            await finalizeLocalActivityTx(activityNetworkKey(state), r.receipt.hash, !r.receipt.failed)
+              .catch(() => undefined);
+          }
+          if (current()) notifyActivityChanged();
+        }
       }
       if (r.invoice) setInvoice(r.invoice);
       if (r.balance !== undefined)

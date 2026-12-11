@@ -274,6 +274,12 @@ describe("XianRpcClient", () => {
       { submitted: true, admission: "accepted", finalized: true, executionFailed: true, txHash: "FAIL", message: "Out of chi." }
     ],
     [
+      "an executed failure returned as a decoded VM result",
+      { submitted: true, admission: "accepted", txHash: "FAIL" },
+      async () => ({ success: false, message: { status: 1, result: "Out of chi.", chi_used: 500 } }),
+      { submitted: true, admission: "accepted", finalized: true, executionFailed: true, txHash: "FAIL", message: "Out of chi." }
+    ],
+    [
       "an executed failure without a message",
       { submitted: true, admission: "accepted", txHash: "FAIL" },
       async () => ({ success: false }),

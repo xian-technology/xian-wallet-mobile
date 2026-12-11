@@ -124,13 +124,33 @@ export function saveLocalActivityTx(
   networkKey: string,
   tx: TxHistoryRecord
 ): Promise<void> {
+  return updateLocalActivityTx(networkKey, tx.tx_hash, () => tx);
+}
+
+export function finalizeLocalActivityTx(
+  networkKey: string,
+  txHash: string,
+  success: boolean
+): Promise<void> {
+  return updateLocalActivityTx(networkKey, txHash, previous => {
+    if (!previous || previous.local_status === "finalized") return undefined;
+    return { ...previous, local_status: "finalized", success };
+  });
+}
+
+function updateLocalActivityTx(
+  networkKey: string,
+  txHash: string,
+  update: (previous: TxHistoryRecord | undefined) => TxHistoryRecord | undefined
+): Promise<void> {
   const write = activityWriteTail.then(async () => {
     const store = await loadStore();
     const current = store[networkKey] ?? [];
-    const txHash = normalizedActivityTxHash(tx.tx_hash);
-    const matches = (item: TxHistoryRecord) => normalizedActivityTxHash(item.tx_hash) === txHash;
+    const hash = normalizedActivityTxHash(txHash);
+    const matches = (item: TxHistoryRecord) => normalizedActivityTxHash(item.tx_hash) === hash;
     const previous = current.find(matches);
-    if (previous && localActivityRank(previous) > localActivityRank(tx)) return;
+    const tx = update(previous);
+    if (!tx || (previous && localActivityRank(previous) > localActivityRank(tx))) return;
     store[networkKey] = [
       { ...tx, created_at: previous?.created_at ?? tx.created_at },
       ...current.filter((item) => !matches(item))

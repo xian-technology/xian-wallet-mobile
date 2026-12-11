@@ -4,6 +4,7 @@ import * as Sharing from "expo-sharing";
 import * as Picker from "expo-document-picker";
 import { render, fireEvent, waitFor, act } from "@testing-library/react-native";
 import { privateXianInvoiceFingerprint } from "@xian-tech/client/matrict-product";
+import { activityNetworkKey, finalizeLocalActivityTx } from "../../lib/local-activity";
 import { PrivatePaymentsScreen } from "../PrivatePaymentsScreen";
 
 const mockAllowance = jest.fn();
@@ -28,6 +29,10 @@ jest.mock("../../lib/private-payments", () => ({
 }));
 jest.mock("../../lib/wallet-context", () => ({
   useWallet: () => ({ state: mockState, notifyActivityChanged: mockNotify }),
+}));
+jest.mock("../../lib/local-activity", () => ({
+  ...jest.requireActual("../../lib/local-activity"),
+  finalizeLocalActivityTx: jest.fn(async () => undefined),
 }));
 jest.mock("../../private/PrivateEngine", () => ({ PrivateEngine: () => null }));
 jest.mock("expo-document-picker", () => ({ getDocumentAsync: jest.fn() }));
@@ -169,6 +174,7 @@ it("blocks replacement until the already approved transaction is resolved", asyn
   await fireEvent.press(s.getByText("Check or resubmit approved transaction"));
   await s.findByText("Failed on chain");
   await s.findByText("Review payment");
+  expect(finalizeLocalActivityTx).toHaveBeenCalledWith(activityNetworkKey(mockState), "A".repeat(64), false);
 });
 it("loads a complete user-selected invoice, shows its fingerprint and allows full verification", async () => {
   jest.mocked(Picker.getDocumentAsync).mockResolvedValue({

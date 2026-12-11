@@ -46,6 +46,9 @@ function normalizeMessage(value: unknown): string | undefined {
   if (value == null) {
     return undefined;
   }
+  if (typeof value === "object" && "result" in value && typeof value.result === "string") {
+    return value.result;
+  }
   return typeof value === "string" ? value : String(value);
 }
 
@@ -140,7 +143,7 @@ function executedOutcome(submission: TransactionSubmission, receipt: Transaction
     txHash: submission.txHash ?? receipt.txHash
   };
   if (receipt.success === false) {
-    return { ...outcome, executionFailed: true, message: String(receipt.message ?? "Transaction failed") };
+    return { ...outcome, executionFailed: true, message: normalizeMessage(receipt.message) ?? "Transaction failed" };
   }
   return outcome;
 }

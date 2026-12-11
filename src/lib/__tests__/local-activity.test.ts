@@ -2,6 +2,7 @@ import { describe, expect, it, jest } from "@jest/globals";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import {
   activityHasTx,
+  finalizeLocalActivityTx,
   loadLocalActivityTxs,
   makeLocalActivityTx,
   mergeActivityTxs,
@@ -180,6 +181,30 @@ describe("local activity fallback", () => {
 
     await saveLocalActivityTx("network", latest);
     await expect(loadLocalActivityTxs("network")).resolves.toEqual([latest]);
+  });
+
+  it("finalizes only the matching saved row when a pending receipt is recovered", async () => {
+    mockActivityStorage();
+    const pending: TxHistoryRecord = {
+      tx_hash: "TX-1",
+      sender: "fee-payer",
+      contract: "con_native_shielded_pool",
+      function: "pay",
+      payload: { kwargs: {} },
+      created_at: "2026-12-10T00:00:00.000Z",
+      success: false,
+      local_status: "pending",
+    };
+
+    await saveLocalActivityTx("original", pending);
+    await saveLocalActivityTx("other", pending);
+    await finalizeLocalActivityTx("original", "tx-1", true);
+    await finalizeLocalActivityTx("original", "unknown", false);
+
+    await expect(loadLocalActivityTxs("original")).resolves.toEqual([
+      { ...pending, success: true, local_status: "finalized" },
+    ]);
+    await expect(loadLocalActivityTxs("other")).resolves.toEqual([pending]);
   });
 
   it("can save activity again after a storage write fails", async () => {
