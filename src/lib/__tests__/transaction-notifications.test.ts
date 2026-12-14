@@ -97,6 +97,8 @@ describe("transaction notifications", () => {
     const pending = { submitted: true, admission: "unknown" as const, finalized: false, txHash: "DUP", message: "tx already exists in cache" };
 
     expect(transactionSucceeded(pending)).toBe(false);
+    expect(showTransactionSentToast(showToast, undefined, pending)).toBe(false);
+    expect(showToast).not.toHaveBeenCalled();
     scheduleTransactionStatusToast(showToast, undefined, pending, 0);
     expect(showToast).toHaveBeenCalledWith(
       "Transaction pending.",

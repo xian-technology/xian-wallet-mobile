@@ -105,7 +105,7 @@ export function showTransactionSentToast(
   result: SendOutcome,
   labels: TransactionNotificationLabels = {}
 ): boolean {
-  if (!result.submitted) {
+  if (!result.submitted || (!result.finalized && result.admission !== "accepted")) {
     return false;
   }
 

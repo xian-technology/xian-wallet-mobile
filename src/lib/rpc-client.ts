@@ -129,13 +129,15 @@ export interface RpcClientOptions {
 }
 
 /** What a wallet send reports: admission, and execution once its receipt arrived. */
-export interface SendOutcome extends Pick<TransactionSubmission, "submitted" | "admission" | "finalized" | "txHash"> {
+type SendStatus = Pick<TransactionSubmission, "submitted" | "admission" | "finalized" | "txHash">;
+
+export interface SendOutcome extends SendStatus {
   executionFailed?: boolean;
   message?: string;
 }
 
 /** A receipt establishes execution independently of the observed admission. */
-function executedOutcome(submission: TransactionSubmission, receipt: TransactionReceipt): SendOutcome {
+function executedOutcome(submission: SendStatus, receipt: TransactionReceipt): SendOutcome {
   const outcome = {
     submitted: submission.submitted,
     admission: submission.admission,
@@ -475,7 +477,20 @@ export class XianRpcClient {
     kwargs: Record<string, unknown>;
     chi: number | bigint;
   }): Promise<SendOutcome> {
-    const submission = await this.sendCall({ ...opts, mode: "checktx" });
+    let localHash: string | undefined;
+    let submission: SendStatus & Pick<TransactionSubmission, "receipt" | "message">;
+    try {
+      submission = await this.sendCall({
+        ...opts,
+        mode: "checktx",
+        onPreparedTransaction: async ({ txHash }) => { localHash = txHash; }
+      });
+    } catch (error) {
+      // After signing, a dropped reply can hide a committed transfer. Look up
+      // the exact bytes once through the usual receipt path, never resend.
+      if (!localHash) throw error;
+      submission = { submitted: true, admission: "unknown", finalized: false, txHash: localHash };
+    }
     if (submission.receipt) return executedOutcome(submission, submission.receipt);
     if (submission.submitted && submission.admission !== "rejected") {
       const receipt = await this.receiptWithin(submission.txHash, 10_000);

@@ -21,6 +21,34 @@ describe("mobile automatic nonce ownership", () => {
   const originalFetch = global.fetch;
   afterEach(() => { global.fetch = originalFetch; });
 
+  it("recovers a lost broadcast reply by the hash of the signed bytes without resending", async () => {
+    let submittedHash = "";
+    let broadcasts = 0;
+    const json = (result: unknown) => new Response(JSON.stringify({ result }), { status: 200 });
+    global.fetch = jest.fn(async (input: unknown, init?: RequestInit) => {
+      const url = new URL(String(input));
+      if (url.pathname === "/status") return json({ node_info: { network: "lost-reply" } });
+      if (url.pathname === "/abci_query") return json({ response: { code: 0, value: btoa("7") } });
+      if (url.pathname === "/tx") {
+        expect(url.searchParams.get("hash")).toBe("0x" + submittedHash);
+        return json({ hash: submittedHash, height: "8", tx_result: { code: 0 } });
+      }
+      const tx = JSON.parse(String(init?.body)).params.tx;
+      submittedHash = createHash("sha256").update(Buffer.from(tx, "base64")).digest("hex").toUpperCase();
+      broadcasts++;
+      throw new Error("response dropped after submission");
+    }) as unknown as typeof fetch;
+    const client = new XianRpcClient("http://127.0.0.1:26657");
+    const outcome = await client.sendTransaction({
+      privateKey: "11".repeat(32), contract: "currency", function: "transfer",
+      kwargs: { to: "ab".repeat(32), amount: 1 }, chi: 500
+    });
+    expect(outcome).toMatchObject({
+      txHash: submittedHash, submitted: true, admission: "unknown", finalized: true
+    });
+    expect(broadcasts).toBe(1);
+  });
+
   it.each([false, true])("submits simultaneous wallet sends with distinct nonces (shared wrappers: %s)", async (shared) => {
     let nextNonce = 7;
     const nonces: number[] = [];

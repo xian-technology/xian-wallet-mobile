@@ -125,6 +125,7 @@ describe("XianRpcClient", () => {
       function: "transfer",
       kwargs: { to: "alice", amount: 9007199254740993n },
       chi: 75_000,
+      onPreparedTransaction: expect.any(Function),
       mode: "checktx"
     });
     expect(mockWaitForTx).toHaveBeenCalledWith("ABC123", {
@@ -210,6 +211,19 @@ describe("XianRpcClient", () => {
       contract: "currency", function: "transfer", kwargs: {}, chi: 500
     })).rejects.toThrow("not the configured another-chain");
     expect(mockSendTx).not.toHaveBeenCalled();
+  });
+
+  it("retains the signed hash as pending when both the broadcast reply and receipt are unavailable", async () => {
+    mockSendTx.mockImplementation(async (request: unknown) => {
+      const { onPreparedTransaction } = request as { onPreparedTransaction?: (tx: { txHash: string }) => Promise<void> };
+      await onPreparedTransaction?.({ txHash: "LOCAL" });
+      throw new Error("connection interrupted");
+    });
+    const outcome = await sendWith({}, async () => { throw new Error("receipt unavailable"); });
+    expect(mockWaitForTx).toHaveBeenCalledWith("LOCAL", expect.any(Object));
+    expect(outcome).toMatchObject({
+      submitted: true, admission: "unknown", finalized: false, txHash: "LOCAL"
+    });
   });
 
   it("returns submission failures without fabricating a receipt", async () => {
