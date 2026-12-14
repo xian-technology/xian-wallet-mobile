@@ -30,7 +30,7 @@ import {
   type WalletBackup,
   type WalletBackupPayload
 } from "./wallet-backup";
-import { assertRpcTransportAllowed } from "./network-security";
+import { assertRpcTransportAllowed, requireConfiguredChain, rpcOptionsForState } from "./network-security";
 import { OperationQueue } from "./operation-queue";
 import { WALLET_KDF_ITERATIONS, assertWalletKdfIterations } from "./wallet-kdf";
 
@@ -266,7 +266,7 @@ async function validateAccountIdentity(state: StoredWalletState, privateKey: str
 }
 
 function accountContext(state: StoredWalletState): string {
-  return JSON.stringify([state.walletEncryption, state.publicKey, state.activeNetworkId, state.rpcUrl]);
+  return JSON.stringify([state.walletEncryption, state.publicKey, state.activeNetworkId, state.rpcUrl, rpcOptionsForState(state).expectedChainId]);
 }
 export function mobileAccountVault(material: UnlockedWalletMaterial, client: XianClient): AccountVault {
   const generation = sessionGeneration;
@@ -538,9 +538,10 @@ export function createWalletController() {
         const material = await loadUnlockedWalletMaterial();
         if (!material) throw new Error("wallet is locked");
         const state = material.state;
-        const preset = state.networkPresets.find(p => p.id === state.activeNetworkId);
-        assertRpcTransportAllowed(state.rpcUrl, preset?.allowInsecureHttp);
+        const { expectedChainId, allowInsecureHttp } = rpcOptionsForState(state);
+        assertRpcTransportAllowed(state.rpcUrl, allowInsecureHttp);
         const client = new XianClient({ rpcUrl: state.rpcUrl });
+        const chainId = requireConfiguredChain(await client.getChainId(), expectedChainId);
         const vault = mobileAccountVault(material, client), sender = input.sender || state.publicKey;
         if (input.action === "begin") {
           accountDraft = null;
@@ -553,7 +554,7 @@ export function createWalletController() {
             authority = await readAccountCredential(input.file, input.password ?? "", "recovery");
             target = authority.sender;
             if (operation === "rotate" && target !== sender) throw new Error("backup belongs to another account");
-            if (authority.chain_id !== await client.getChainId()) throw new Error("backup belongs to another chain");
+            if (authority.chain_id !== chainId) throw new Error("backup belongs to another chain");
             if (canonicalAccountJson(authority.record) !== canonicalAccountJson(await vault.record(target))) throw new Error("backup is not the current recovery authority for this account");
           }
           const draft = operation === "create" ? await vault.beginCreate() : await vault.begin(target, operation);
@@ -592,7 +593,7 @@ export function createWalletController() {
         const current = accountDraft;
         if (!current) throw new Error("start a new transition; no transaction was submitted");
         if (current.context !== accountContext(state)) throw new Error("wallet changed during backup verification; start a new transition");
-        if (current.draft.active.chain_id !== await client.getChainId()) throw new Error("network changed during backup verification");
+        if (current.draft.active.chain_id !== chainId) throw new Error("network changed during backup verification");
         const assertDraftContext = async () => {
           const latest = await loadUnlockedWalletMaterial();
           if (generation !== sessionGeneration || accountDraft !== current || !latest ||
@@ -675,7 +676,9 @@ export function createWalletController() {
         builtin: true
       };
 
+      const chainId = opts.chainId?.trim() || undefined;
       const useLocalPreset =
+        !chainId &&
         setupRpcUrl === localPreset.rpcUrl &&
         setupDashboardUrl === (localPreset.dashboardUrl ?? "");
 
@@ -686,7 +689,7 @@ export function createWalletController() {
             name: opts.networkName?.trim() || "Custom network",
             rpcUrl: setupRpcUrl,
             dashboardUrl: setupDashboardUrl,
-            chainId: opts.chainId?.trim() || undefined,
+            chainId,
             allowInsecureHttp: setupAllowInsecureHttp,
           };
 

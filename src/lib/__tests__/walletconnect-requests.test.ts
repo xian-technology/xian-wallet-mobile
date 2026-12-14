@@ -147,6 +147,7 @@ jest.mock("../rpc-client", () => ({
   },
 }));
 jest.mock("../network-security", () => ({
+  ...jest.requireActual<typeof import("../network-security")>("../network-security"),
   rpcOptionsForState: () => ({ allowInsecureHttp: true }),
 }));
 jest.mock("../local-activity", () => ({

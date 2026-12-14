@@ -71,6 +71,9 @@ their account and network; a context change requires a fresh review. Screens
 and WalletConnect share the SDK's automatic nonce owner for each immutable
 network configuration, including nonce quarantine after an uncertain send.
 
+Set the expected chain ID even when using a local RPC proxy. Account security
+and Receive check it against the node before using its account registry.
+
 If a public transfer, swap or advanced call loses its broadcast reply, the
 wallet checks for a receipt using the hash of the signed transaction. A
 missing receipt leaves the transaction pending. Check Activity and confirm

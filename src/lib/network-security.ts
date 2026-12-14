@@ -1,3 +1,16 @@
+/** The RPC serves another chain than the active network was configured for. */
+export class ChainMismatchError extends Error {
+  constructor(served: string, configured: string) {
+    super(`the network RPC serves chain ${served}, not the configured ${configured}; refusing to sign`);
+    this.name = "ChainMismatchError";
+  }
+}
+
+export function requireConfiguredChain(served: string, expected?: string): string {
+  if (expected && served !== expected) throw new ChainMismatchError(served, expected);
+  return served;
+}
+
 function normalizeParsedHostname(hostname: string): string {
   const normalized = hostname.toLowerCase();
   return normalized.startsWith("[") && normalized.endsWith("]")

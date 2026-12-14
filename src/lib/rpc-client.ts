@@ -26,7 +26,7 @@ import {
   messageFromUnknown,
   type WalletAsset,
 } from "./assets";
-import { assertRpcTransportAllowed } from "./network-security";
+import { assertRpcTransportAllowed, ChainMismatchError, requireConfiguredChain } from "./network-security";
 import { SimulationFailedError, simulationFailure } from "./simulation";
 
 export interface BalanceResult {
@@ -114,13 +114,7 @@ export function chiToSupply(estimate: ChiEstimate | null | undefined): number {
   return estimate.supply;
 }
 
-/** The RPC serves another chain than the active network was configured for. */
-export class ChainMismatchError extends Error {
-  constructor(served: string, configured: string) {
-    super(`the network RPC serves chain ${served}, not the configured ${configured}; refusing to sign`);
-    this.name = "ChainMismatchError";
-  }
-}
+export { ChainMismatchError };
 
 export interface RpcClientOptions {
   allowInsecureHttp?: boolean;
@@ -163,11 +157,7 @@ export class XianRpcClient {
 
   /** The chain the RPC serves, which every signature is bound to; refused when it is not the configured one. */
   async signingChainId(): Promise<string> {
-    const chainId = await this.getChainId();
-    if (this.expectedChainId && chainId !== this.expectedChainId) {
-      throw new ChainMismatchError(chainId, this.expectedChainId);
-    }
-    return chainId;
+    return requireConfiguredChain(await this.getChainId(), this.expectedChainId);
   }
 
   private assertTransportAllowed(): void {

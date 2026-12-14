@@ -300,6 +300,25 @@ describe("mobile hybrid custody with real SDK cryptography", () => {
   }, 60000);
 });
 
+it.each(["http://127.0.0.1:26657", "http://127.0.0.1:36657"])(
+  "refuses receive and account creation when %s serves another chain", async rpcUrl => {
+    mockStoredState = null;
+    mockStoredSession = null;
+    jest.spyOn(XianClient.prototype, "getChainId").mockResolvedValue("different-chain");
+    jest.spyOn(XianClient.prototype, "getState").mockResolvedValue(null);
+    try {
+      const controller = createWalletController();
+      await controller.createWallet({
+        password: "wallet-password", privateKey: VALID_PRIVATE_KEY, rpcUrl, chainId: "expected-chain"
+      });
+      await expect(controller.accountSecurity({ action: "receive" })).rejects.toThrow(/configured expected-chain/);
+      await expect(controller.accountSecurity({ action: "begin", operation: "create" })).rejects.toThrow(/configured expected-chain/);
+    } finally {
+      jest.restoreAllMocks();
+    }
+  }
+);
+
 it("registers a strict native account and restores its durable sender after locking", async () => {
   mockStoredState = null;
   mockStoredSession = null;
