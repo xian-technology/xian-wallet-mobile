@@ -1,6 +1,7 @@
 import React from "react";
 import { act, fireEvent, render, waitFor } from "@testing-library/react-native";
 import { describe, expect, it, jest } from "@jest/globals";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { activityNetworkKey, makeLocalActivityTx } from "../../lib/local-activity";
 import type { TxHistoryRecord } from "../../lib/rpc-client";
 import { ActivityScreen } from "../ActivityScreen";
@@ -24,7 +25,94 @@ const firstNetworkTx: TxHistoryRecord = {
 };
 const secondNetworkTx = { ...firstNetworkTx, tx_hash: "TX-2", contract: "con_second" };
 
-describe("ActivityScreen network changes", () => {
+function pendingTransfer() {
+  return makeLocalActivityTx({
+    txHash: "TX-1",
+    sender: "sender",
+    contract: "currency",
+    function: "transfer",
+    kwargs: { to: "alice", amount: 1 },
+    admission: "unknown",
+    finalized: false,
+  });
+}
+
+describe("ActivityScreen", () => {
+  it.each(["empty", "unavailable"])(
+    "updates an open pending payment after indexed history was initially %s",
+    async (initial) => {
+      jest.useFakeTimers();
+      try {
+        const localTx = pendingTransfer();
+        let indexed = false;
+        const getTransactionHistory = jest.fn(async () => {
+          if (indexed) {
+            return [{
+              ...firstNetworkTx,
+              contract: "currency",
+              function: "transfer",
+              tx_hash: "tx-1",
+              block_height: 42,
+              success: false,
+            }];
+          }
+          if (initial === "unavailable") throw new Error("Offline");
+          return [];
+        });
+        mockUseWallet.mockReturnValue({
+          state: firstNetwork,
+          rpc: { getTransactionHistory },
+          activityRefreshRequest: { networkKey: activityNetworkKey(firstNetwork), localTx },
+        });
+        const screen = await render(<ActivityScreen />);
+        await fireEvent.press(await screen.findByText(/Pending/));
+        expect(screen.getByText("Pending")).toBeTruthy();
+
+        indexed = true;
+        await act(async () => { await jest.advanceTimersByTimeAsync(1000); });
+        expect(screen.queryByText("Pending")).toBeNull();
+        expect(screen.getByText("Failed")).toBeTruthy();
+        expect(screen.getByText("42")).toBeTruthy();
+
+        getTransactionHistory.mockClear();
+        await act(async () => { await jest.advanceTimersByTimeAsync(20000); });
+        expect(getTransactionHistory).not.toHaveBeenCalled();
+      } finally {
+        jest.useRealTimers();
+      }
+    },
+  );
+
+  it("updates an open pending payment when receipt recovery finishes without history", async () => {
+    const localTx = pendingTransfer();
+    const networkKey = activityNetworkKey(firstNetwork);
+    const rpc = { getTransactionHistory: async () => { throw new Error("Offline"); } };
+    const storage = jest.mocked(AsyncStorage.getItem);
+    storage.mockResolvedValue(JSON.stringify({ [networkKey]: [localTx] }));
+    try {
+      mockUseWallet.mockReturnValue({
+        state: firstNetwork,
+        rpc,
+        activityRefreshRequest: { networkKey, localTx },
+      });
+      const screen = await render(<ActivityScreen />);
+      await fireEvent.press(await screen.findByText(/Pending/));
+
+      const recovered = { ...localTx, local_status: "finalized", success: true };
+      storage.mockResolvedValue(JSON.stringify({ [networkKey]: [recovered] }));
+      mockUseWallet.mockReturnValue({
+        state: firstNetwork,
+        rpc,
+        activityRefreshRequest: { networkKey },
+      });
+      await screen.rerender(<ActivityScreen />);
+      expect(await screen.findByText("Finalized")).toBeTruthy();
+      expect(screen.queryByText("Pending")).toBeNull();
+    } finally {
+      storage.mockResolvedValue(null);
+    }
+  });
+
   it("shows a broadcast awaiting admission as pending in both activity views", async () => {
     const tx = makeLocalActivityTx({
       txHash: "TX-1",

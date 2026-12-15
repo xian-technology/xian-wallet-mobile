@@ -202,9 +202,20 @@ export function normalizedActivityTxHash(hash: string): string {
   return hash.trim().toUpperCase();
 }
 
-export function activityHasTx(txs: TxHistoryRecord[], hash: string): boolean {
+export function findActivityTx(txs: TxHistoryRecord[], hash: string): TxHistoryRecord | undefined {
   const expectedHash = normalizedActivityTxHash(hash);
-  return txs.some(
+  return txs.find(
     (tx) => normalizedActivityTxHash(tx.tx_hash) === expectedHash
   );
+}
+
+export function reconcileActivityTx(
+  current: TxHistoryRecord | null,
+  txs: TxHistoryRecord[]
+): TxHistoryRecord | null {
+  if (!current?.local) return current;
+  const updated = findActivityTx(txs, current.tx_hash);
+  if (!updated) return current;
+  if (updated.local && localActivityRank(updated) <= localActivityRank(current)) return current;
+  return updated;
 }

@@ -1,11 +1,12 @@
 import { describe, expect, it, jest } from "@jest/globals";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import {
-  activityHasTx,
+  findActivityTx,
   finalizeLocalActivityTx,
   loadLocalActivityTxs,
   makeLocalActivityTx,
   mergeActivityTxs,
+  reconcileActivityTx,
   saveLocalActivityTx,
 } from "../local-activity";
 import type { TxHistoryRecord } from "../rpc-client";
@@ -95,7 +96,14 @@ describe("local activity fallback", () => {
 
     expect(mergeActivityTxs([], [localTx])).toEqual([localTx]);
     expect(mergeActivityTxs([indexedTx], [localTx])).toEqual([indexedTx]);
-    expect(activityHasTx([indexedTx], "tx-1")).toBe(true);
+    const finalized = { ...localTx, local_status: "finalized" as const };
+    expect(reconcileActivityTx(finalized, [])).toBe(finalized);
+    expect(reconcileActivityTx(finalized, [{ ...finalized, success: false }])?.success).toBe(true);
+    expect(reconcileActivityTx(localTx, [finalized])).toBe(finalized);
+    expect(reconcileActivityTx(finalized, [localTx])).toBe(finalized);
+    expect(reconcileActivityTx(indexedTx, [localTx])).toBe(indexedTx);
+    expect(reconcileActivityTx(finalized, [indexedTx])).toBe(indexedTx);
+    expect(findActivityTx([indexedTx], "tx-1")).toBe(indexedTx);
   });
 
   it("ignores local activity records without canonical tx_hash", async () => {

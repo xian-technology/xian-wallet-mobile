@@ -23,10 +23,11 @@ import {
   type TxClassification
 } from "../lib/tx-classify";
 import {
-  activityHasTx,
   activityNetworkKey,
+  findActivityTx,
   loadLocalActivityTxs,
   mergeActivityTxs,
+  reconcileActivityTx,
 } from "../lib/local-activity";
 
 function truncHash(h: string, head = 8, tail = 6): string {
@@ -229,7 +230,8 @@ function ScopedActivityScreen({ wallet, networkKey }: {
       setLoadNotice(merged.some(isLocalUnindexed)
         ? "Recent submissions are shown from this device until indexed history catches up."
         : null);
-      return merged;
+      // Only indexed history can satisfy a poll for a local submission.
+      return results;
     } catch {
       setTxs(localTxs);
       if (localTxs.length > 0) {
@@ -239,7 +241,7 @@ function ScopedActivityScreen({ wallet, networkKey }: {
         setLoadError("Activity is unavailable on this network.");
         setLoadNotice(null);
       }
-      return localTxs;
+      return [];
     }
   }, [address, networkKey, rpc]);
 
@@ -286,7 +288,7 @@ function ScopedActivityScreen({ wallet, networkKey }: {
           return;
         }
         const results = await fetchTxs(localTxs);
-        if (cancelled || !expectedHash || activityHasTx(results, expectedHash)) {
+        if (cancelled || !expectedHash || findActivityTx(results, expectedHash)) {
           return;
         }
       }
@@ -298,6 +300,10 @@ function ScopedActivityScreen({ wallet, networkKey }: {
       cancelled = true;
     };
   }, [refreshRequest, address, fetchTxs]);
+
+  useEffect(() => {
+    setSelectedTx(current => reconcileActivityTx(current, txs));
+  }, [txs]);
 
   useEffect(() => {
     if (!selectedTx) return;
