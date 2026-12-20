@@ -105,12 +105,15 @@ convenient for local desktop testing but not always reachable from a device:
   `http://192.168.1.50:26657`
 
 When testing against `xian-stack`, start the node first and then update the
-wallet network preset to the RPC URL reachable from the simulator or device:
+wallet network preset to the reported RPC port (37000 by default). The
+localnet listens on loopback. A physical device needs a separate tunnel.
 
 ```bash
 cd ../xian-stack
-python3 ./scripts/backend.py start --no-bds-enabled --dashboard
-python3 ./scripts/backend.py endpoints --no-bds-enabled --dashboard
+make localnet-build
+make localnet-init
+make localnet-up
+make localnet-status
 ```
 
 For local development, keep Metro running in one terminal and use a second

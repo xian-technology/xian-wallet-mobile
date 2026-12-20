@@ -327,13 +327,13 @@ describe("XianRpcClient", () => {
     ],
     [
       "a duplicate submission that has no confirmed receipt",
-      { submitted: true, admission: "unknown", txHash: "DUP", message: "tx already exists in cache" },
+      { submitted: true, admission: "unknown", txHash: "DUP", message: "tx already exists in mempool" },
       async () => { throw new Error("timed out"); },
-      { submitted: true, admission: "unknown", finalized: false, txHash: "DUP", message: "tx already exists in cache" }
+      { submitted: true, admission: "unknown", finalized: false, txHash: "DUP", message: "tx already exists in mempool" }
     ],
     [
       "a duplicate submission with a confirmed receipt",
-      { submitted: true, admission: "unknown", txHash: "DUP", message: "tx already exists in cache" },
+      { submitted: true, admission: "unknown", txHash: "DUP", message: "tx already exists in mempool" },
       async () => ({ success: true }),
       { submitted: true, admission: "unknown", finalized: true, txHash: "DUP" }
     ],

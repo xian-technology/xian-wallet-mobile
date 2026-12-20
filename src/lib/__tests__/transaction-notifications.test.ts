@@ -94,7 +94,7 @@ describe("transaction notifications", () => {
 
   it("reports unknown admission as pending even when the node returned a message", () => {
     const showToast = jest.fn();
-    const pending = { submitted: true, admission: "unknown" as const, finalized: false, txHash: "DUP", message: "tx already exists in cache" };
+    const pending = { submitted: true, admission: "unknown" as const, finalized: false, txHash: "DUP", message: "tx already exists in mempool" };
 
     expect(transactionSucceeded(pending)).toBe(false);
     expect(showTransactionSentToast(showToast, undefined, pending)).toBe(false);
