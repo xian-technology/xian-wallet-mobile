@@ -12,6 +12,7 @@ import {
 import { encodeRuntime } from "@xian-tech/client";
 import { Feather } from "@expo/vector-icons";
 import { colors } from "../theme/colors";
+import { ReviewActions } from "../components/ReviewActions";
 import { Button } from "../components/Button";
 import { Input } from "../components/Input";
 import { Card } from "../components/Card";
@@ -178,6 +179,7 @@ export function AdvancedTxScreen({ navigation }: RootStackScreenProps<"AdvancedT
       } else if (transactionFailed(r)) {
         errorTap();
       }
+      return r;
     } catch (e) {
       errorTap();
       const r: SendOutcome = {
@@ -230,8 +232,7 @@ export function AdvancedTxScreen({ navigation }: RootStackScreenProps<"AdvancedT
           ) : null}
         </ScrollView>
         <View style={styles.stickyBottom}>
-          <Button title="Send Transaction" onPress={() => handleSend(transaction)} />
-          <Button title="Edit" variant="ghost" onPress={() => setStep({ phase: "draft" })} />
+          <ReviewActions review={review} send={() => handleSend(transaction)} edit={() => setStep({ phase: "draft" })} />
         </View>
       </View>
     );

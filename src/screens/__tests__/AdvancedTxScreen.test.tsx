@@ -80,6 +80,23 @@ describe("AdvancedTxScreen", () => {
     expect(kwargs["__proto__"]).toEqual({ amount: 1 });
   });
 
+  it("does not resend an unresolved contract call from the same review", async () => {
+    mockGetContractMethods.mockImplementation(async () => [{ name: "ping", arguments: [] }]);
+    mockEstimateChi.mockImplementation(async () => ({ estimated: 312, supply: 314 }));
+    mockSendTransaction.mockImplementation(async () => ({
+      submitted: true, admission: "unknown", finalized: false, txHash: "CALL"
+    }));
+    const screen = await render(<AdvancedTxScreen navigation={{ navigate: jest.fn() } as never} route={{} as never} />);
+    await fireEvent.changeText(screen.getByPlaceholderText("e.g. currency"), "con_token");
+    await act(async () => { jest.advanceTimersByTime(500); });
+    await fireEvent.press(await screen.findByText("ping"));
+    await fireEvent.press(screen.getByText("Review Transaction"));
+    await fireEvent.press(await screen.findByText("Send Transaction"));
+    await fireEvent.press(await screen.findByText("Send Transaction"));
+    expect(mockSendTransaction).toHaveBeenCalledTimes(1);
+    expect(screen.getByText(/Check Activity/)).toBeTruthy();
+  });
+
   it("warns what a generous manual chi limit costs and sends the estimate on request", async () => {
     mockGetContractMethods.mockImplementation(async () => [{ name: "ping", arguments: [] }]);
     mockEstimateChi.mockImplementation(async () => ({ estimated: 312, supply: 314 }));

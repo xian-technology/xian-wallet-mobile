@@ -202,6 +202,21 @@ describe("TradeScreen", () => {
     })));
   });
 
+  it("does not resend an unresolved swap from the same review", async () => {
+    approved = true;
+    mockSendTransaction.mockImplementation(async () => ({
+      submitted: true, admission: "unknown", finalized: false, txHash: "SWAP"
+    }));
+    const screen = await render(<TradeScreen navigation={{ navigate: jest.fn() } as never} route={{} as never} />);
+    await screen.findByText("Enter amount");
+    await fireEvent.changeText(screen.getAllByPlaceholderText("0.00")[0], "1");
+    await fireEvent.press(await screen.findByText("Review Swap"));
+    await fireEvent.press(await screen.findByText("Send Swap"));
+    await fireEvent.press(await screen.findByText("Send Swap"));
+    expect(mockSendTransaction).toHaveBeenCalledTimes(1);
+    expect(screen.getByText(/Check Activity/)).toBeTruthy();
+  });
+
   it("approves the input token and sends the swap through con_dex", async () => {
     const navigation = { navigate: jest.fn() } as unknown as React.ComponentProps<typeof TradeScreen>["navigation"];
     const route = {} as unknown as React.ComponentProps<typeof TradeScreen>["route"];

@@ -215,6 +215,17 @@ describe("SendScreen", () => {
     }));
     expect(screen.getByText("Send Transaction")).toBeTruthy();
     expect(navigate).not.toHaveBeenCalled();
+    if (_status === "pending") {
+      // The first payment can commit after the receipt timeout. The SDK
+      // would then assign a fresh nonce to a second press on this review.
+      await fireEvent.press(screen.getByText("Send Transaction"));
+      expect(mockSendTransaction).toHaveBeenCalledTimes(1);
+      expect(screen.getByText(/Check Activity/)).toBeTruthy();
+      await fireEvent.press(screen.getByText("Edit"));
+      await fireEvent.press(screen.getByText("Review"));
+      await fireEvent.press(await screen.findByText("Send Transaction"));
+      expect(mockSendTransaction).toHaveBeenCalledTimes(2);
+    }
   });
 
   // Execution reserves the fee from the XIAN balance first; sending the whole

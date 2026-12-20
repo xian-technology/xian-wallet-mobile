@@ -76,8 +76,9 @@ and Receive check it against the node before using its account registry.
 
 If a public transfer, swap or advanced call loses its broadcast reply, the
 wallet checks for a receipt using the hash of the signed transaction. A
-missing receipt leaves the transaction pending. Check Activity and confirm
-the original outcome before sending again.
+missing receipt leaves the transaction pending and disables sending from
+that review. Check Activity to confirm the original outcome. If another
+transaction is needed, choose **Edit** and review it again.
 
 The mobile wallet is a full wallet product, not a thin SDK demo. The current
 app covers:

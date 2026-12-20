@@ -17,6 +17,7 @@ import {
 } from "react-native";
 import { Feather } from "@expo/vector-icons";
 
+import { ReviewActions } from "../components/ReviewActions";
 import { Button } from "../components/Button";
 import { Card } from "../components/Card";
 import { TokenAvatar } from "../components/TokenAvatar";
@@ -450,6 +451,7 @@ export function TradeScreen({ navigation }: RootStackScreenProps<"Trade">) {
         if (transactionFailed(result)) errorTap();
         setStep("review");
       }
+      return result;
     } catch (caught) {
       errorTap();
       const result: SendOutcome = {
@@ -585,8 +587,7 @@ export function TradeScreen({ navigation }: RootStackScreenProps<"Trade">) {
           {error && <View style={styles.errorBanner}><Text style={styles.errorText}>{error}</Text></View>}
         </ScrollView>
         <View style={styles.stickyBottom}>
-          <Button title="Send Swap" onPress={handleSend} />
-          <Button title="Edit" variant="ghost" onPress={() => setStep("draft")} />
+          <ReviewActions title="Send Swap" review={review} send={handleSend} edit={() => setStep("draft")} />
         </View>
       </View>
     );

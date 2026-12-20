@@ -1,4 +1,6 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
+import type { SendOutcome } from "./rpc-client";
+import { transactionFailed } from "./transaction-notifications";
 import { loadUnlockedWalletMaterial } from "./wallet-controller";
 
 interface ReviewWalletState {
@@ -20,27 +22,53 @@ function requireContext(expected: string | null, current: string): void {
   }
 }
 
+interface Review {
+  key: string;
+  sending: boolean;
+}
+
+async function submitReview(
+  reviewed: { current: Review | null },
+  send: () => Promise<SendOutcome | undefined>,
+  setPending: (pending: boolean) => void,
+) {
+  const review = reviewed.current;
+  if (!review || review.sending) return;
+  review.sending = true;
+  const result = await send();
+  // An unresolved send may commit before another press. The SDK can
+  // then assign a fresh nonce, so never reuse that review.
+  if (!result || transactionFailed(result)) review.sending = false;
+  else if (!result.finalized && review === reviewed.current) setPending(true);
+}
+
 /** A review and its eventual signing key must belong to the same wallet context. */
 export function useTransactionReview(state: ReviewWalletState, reset: () => void) {
   const key = contextKey(state);
   const current = useRef(key);
-  const reviewed = useRef<string | null>(null);
+  const reviewed = useRef<Review | null>(null);
+  const [pending, setPending] = useState(false);
   const resetReview = useRef(reset);
   current.current = key;
   resetReview.current = reset;
   useEffect(() => {
     reviewed.current = null;
+    setPending(false);
     resetReview.current();
   }, [key, state.unlocked]);
   return {
     capture: () => key,
     confirm: (captured: string) => {
       if (captured !== current.current) return false;
-      reviewed.current = captured;
+      reviewed.current = { key: captured, sending: false };
+      setPending(false);
       return true;
     },
+    pending,
+    submit: (send: () => Promise<SendOutcome | undefined>) =>
+      submitReview(reviewed, send, setPending),
     loadMaterial: async () => {
-      const expected = reviewed.current;
+      const expected = reviewed.current?.key ?? null;
       requireContext(expected, current.current);
       const material = await loadUnlockedWalletMaterial();
       if (!material) throw new Error("Wallet is locked");
