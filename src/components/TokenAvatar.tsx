@@ -23,10 +23,21 @@ function isInlineSvg(value: string): boolean {
 
 function isSvgUri(value: string): boolean {
   const trimmed = value.trim().toLowerCase();
-  if (trimmed.startsWith("data:image/svg+xml")) {
-    return true;
+  return trimmed.startsWith("data:image/svg+xml") || /\.svg(?:[?#].*)?$/.test(trimmed);
+}
+
+/**
+ * The logo to load, or undefined for the letter avatar. A logo is a URL or SVG
+ * the token's issuer chose, and react-native-svg follows URLs inside inline SVG,
+ * so nothing is loaded for a token the user does not track, and only inline
+ * SVG, data: images and https logos for one it does.
+ */
+export function tokenLogo(icon: string | undefined, tracked: boolean): string | undefined {
+  const trimmed = icon?.trim();
+  if (!tracked || !trimmed) {
+    return undefined;
   }
-  return /^https?:\/\//.test(trimmed) && /\.svg(?:[?#].*)?$/.test(trimmed);
+  return isInlineSvg(trimmed) || /^(https:\/\/|data:image\/)/i.test(trimmed) ? trimmed : undefined;
 }
 
 const ASSET_GRADIENTS: ReadonlyArray<readonly [string, string]> = [
@@ -99,6 +110,7 @@ export function TokenAvatar({
   contract,
   symbol,
   icon,
+  tracked,
   size = 36,
   textSize = 14,
   backgroundColor = colors.bg2,
@@ -106,11 +118,13 @@ export function TokenAvatar({
   contract: string;
   symbol: string;
   icon?: string;
+  /** Whether the user tracks this asset; untracked assets get no logo. */
+  tracked: boolean;
   size?: number;
   textSize?: number;
   backgroundColor?: string;
 }) {
-  const trimmedIcon = icon?.trim();
+  const trimmedIcon = tokenLogo(icon, tracked);
   const [iconFailed, setIconFailed] = React.useState(false);
 
   React.useEffect(() => {
@@ -136,6 +150,7 @@ export function TokenAvatar({
       return (
         <View style={containerStyle}>
           <SvgXml
+            testID="token-logo-svg"
             xml={trimmedIcon}
             width={iconSize}
             height={iconSize}
@@ -148,6 +163,7 @@ export function TokenAvatar({
       return (
         <View style={containerStyle}>
           <SvgUri
+            testID="token-logo-svg-uri"
             uri={trimmedIcon}
             width={iconSize}
             height={iconSize}
@@ -159,6 +175,7 @@ export function TokenAvatar({
     return (
       <View style={containerStyle}>
         <Image
+          testID="token-logo-image"
           source={{ uri: trimmedIcon }}
           style={{ width: iconSize, height: iconSize, borderRadius: iconRadius }}
           resizeMode="contain"

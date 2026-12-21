@@ -125,6 +125,7 @@ export function DraggableList({ items, onReorder, onToggleHide }: DraggableListP
               contract={item.key}
               symbol={item.label}
               icon={item.icon}
+              tracked
               size={32}
               textSize={14}
               backgroundColor={item.iconColor}

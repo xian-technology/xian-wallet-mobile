@@ -138,3 +138,9 @@ export function removeAssetNetworkState(
     assetNetworkStates,
   };
 }
+
+/** The asset's name next to its contract: names and symbols are free text any token can copy. */
+export function assetSubline(asset: { contract: string; name?: string | null }): string {
+  const name = asset.name?.trim();
+  return name && name !== asset.contract ? `${name} · ${asset.contract}` : asset.contract;
+}

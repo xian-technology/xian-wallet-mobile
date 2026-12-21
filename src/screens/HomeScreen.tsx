@@ -25,6 +25,7 @@ import { AppDialog } from "../components/AppDialog";
 import { lightTap, mediumTap } from "../lib/haptics";
 import {
   hiddenAssetCount,
+  assetSubline,
   isAssetHiddenOnActiveNetwork,
   isAssetUnavailableOnActiveNetwork,
   isMissingContractError,
@@ -316,7 +317,7 @@ export function HomeScreen({ navigation }: HomeTabScreenProps<"Home">) {
             items={sorted.map((asset) => ({
               key: asset.contract,
               label: asset.symbol ?? asset.contract.slice(0, 6),
-              sublabel: asset.name ?? asset.contract,
+              sublabel: assetSubline(asset),
               icon: asset.icon,
               iconLetter: (asset.symbol ?? asset.contract.slice(0, 6)).charAt(0).toUpperCase(),
               iconColor: asset.contract === "currency" ? colors.accentDim : assetHue(asset.contract),
@@ -378,13 +379,14 @@ export function HomeScreen({ navigation }: HomeTabScreenProps<"Home">) {
                     contract={asset.contract}
                     symbol={sym}
                     icon={asset.icon}
+                    tracked
                     size={40}
                     textSize={16}
                     backgroundColor={bg}
                   />
                   <View style={styles.body}>
                     <Text style={styles.sym}>{sym}</Text>
-                    <Text style={styles.name} numberOfLines={1}>{asset.name ?? asset.contract}</Text>
+                    <Text style={styles.name} numberOfLines={1}>{assetSubline(asset)}</Text>
                   </View>
                   <Text style={styles.bal}>{state.balancesLoading ? "..." : fmtBal(state.assetBalances[asset.contract] ?? null, asset.decimals)}</Text>
                 </TouchableOpacity>

@@ -25,7 +25,7 @@ import { chiToSupply, type ChiEstimate, type SendOutcome } from "../lib/rpc-clie
 import { NATIVE_TOKEN_CONTRACT, nativeShortfallMessage, nativeSpendShortfall } from "../lib/native-fee";
 import { useWallet } from "../lib/wallet-context";
 import { useTransactionReview } from "../lib/transaction-review";
-import { visibleAssetsForActiveNetwork } from "../lib/assets";
+import { assetSubline, visibleAssetsForActiveNetwork } from "../lib/assets";
 import { lightTap, successTap, errorTap } from "../lib/haptics";
 import {
   formatRuntimeInput,
@@ -252,13 +252,14 @@ export function SendScreen({ navigation, route }: RootStackScreenProps<"Send">) 
                     contract={item.contract}
                     symbol={sym}
                     icon={item.icon}
+                    tracked
                     size={32}
                     textSize={14}
                     backgroundColor={item.contract === "currency" ? colors.accentDim : colors.bg2}
                   />
                   <View style={{ flex: 1 }}>
                     <Text style={styles.tokenPickerSym}>{sym}</Text>
-                    <Text style={styles.tokenPickerName}>{item.name ?? item.contract}</Text>
+                    <Text style={styles.tokenPickerName}>{assetSubline(item)}</Text>
                   </View>
                   {isActive && <Feather name="check" size={18} color={colors.accent} />}
                 </TouchableOpacity>
@@ -318,13 +319,14 @@ export function SendScreen({ navigation, route }: RootStackScreenProps<"Send">) 
               contract={activeToken}
               symbol={tokenSymbol}
               icon={tokenAsset?.icon}
+              tracked
               size={36}
               textSize={15}
               backgroundColor={activeToken === "currency" ? colors.accentDim : colors.bg2}
             />
             <View style={{ flex: 1 }}>
               <Text style={styles.tokenSelSym}>{tokenSymbol}</Text>
-              <Text style={styles.tokenSelName}>{tokenAsset?.name ?? activeToken}</Text>
+              <Text style={styles.tokenSelName}>{assetSubline({ contract: activeToken, name: tokenAsset?.name })}</Text>
             </View>
             <Feather name="chevron-down" size={18} color={colors.muted} />
           </TouchableOpacity>

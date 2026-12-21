@@ -21,6 +21,7 @@ import { ReviewActions } from "../components/ReviewActions";
 import { Button } from "../components/Button";
 import { Card } from "../components/Card";
 import { TokenAvatar } from "../components/TokenAvatar";
+import { assetSubline } from "../lib/assets";
 import { colors } from "../theme/colors";
 import {
   blockedIntermediateToken,
@@ -514,6 +515,7 @@ export function TradeScreen({ navigation }: RootStackScreenProps<"Trade">) {
                     contract={item.contract}
                     symbol={symbol}
                     icon={item.logoUrl ?? item.logoSvg ?? undefined}
+                    tracked={state.watchedAssets.some((asset) => asset.contract === item.contract)}
                     size={32}
                     textSize={14}
                     backgroundColor={item.contract === "currency" ? colors.accentDim : colors.bg2}
@@ -521,7 +523,7 @@ export function TradeScreen({ navigation }: RootStackScreenProps<"Trade">) {
                   <View style={{ flex: 1 }}>
                     <Text style={styles.tokenPickerSym}>{symbol}</Text>
                     <Text style={styles.tokenPickerName} numberOfLines={1}>
-                      {item.name ?? item.contract}
+                      {assetSubline(item)}
                     </Text>
                   </View>
                   <Text style={styles.tokenPickerBalance}>{formatTradeNumber(item.balance)}</Text>
@@ -555,8 +557,8 @@ export function TradeScreen({ navigation }: RootStackScreenProps<"Trade">) {
       <View style={styles.container}>
         <ScrollView contentContainerStyle={styles.scroll}>
           <Card title="Swap summary">
-            <Row label="From" value={`${formatTradeNumber(quote.amountIn)} ${tokenSymbol(reviewFrom)}`} />
-            <Row label="To" value={`~${formatTradeNumber(quote.amountOut)} ${tokenSymbol(reviewTo)}`} />
+            <Row label="From" value={`${formatTradeNumber(quote.amountIn)} ${tokenSymbol(reviewFrom)} · ${fromToken}`} />
+            <Row label="To" value={`~${formatTradeNumber(quote.amountOut)} ${tokenSymbol(reviewTo)} · ${toToken}`} />
             <Row label="Minimum received" value={`${formatTradeNumber(minOut)} ${tokenSymbol(reviewTo)}`} />
             <Row label="Price impact" value={formatPriceImpact(Number(quote.priceImpact) * 100)} tone={Number(quote.priceImpact) >= 0.05 ? "danger" : undefined} />
             <View style={styles.sectionLabelWrap}>
@@ -783,7 +785,10 @@ function TradePanel({
           style={styles.amountInput}
         />
         <TouchableOpacity style={styles.tokenSelector} onPress={onSelectToken}>
-          <Text style={styles.tokenSelectorText} numberOfLines={1}>{symbol || "Token"}</Text>
+          <View style={styles.tokenSelectorLabel}>
+            <Text style={styles.tokenSelectorText} numberOfLines={1}>{symbol || "Token"}</Text>
+            {token && <Text style={styles.tokenSelectorContract} numberOfLines={1}>{token.contract}</Text>}
+          </View>
           <Feather name="chevron-down" size={15} color={colors.muted} />
         </TouchableOpacity>
       </View>
@@ -890,7 +895,9 @@ const styles = StyleSheet.create({
   tradePanelBody: { flexDirection: "row", alignItems: "center", gap: 12 },
   amountInput: { flex: 1, height: 52, color: colors.fg, fontSize: 26, fontWeight: "600", padding: 0 },
   tokenSelector: { height: 52, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 7, width: 132, paddingHorizontal: 12, borderRadius: 12, backgroundColor: colors.bg1 },
-  tokenSelectorText: { color: colors.fg, fontSize: 26, fontWeight: "600", maxWidth: 86 },
+  tokenSelectorLabel: { maxWidth: 86 },
+  tokenSelectorText: { color: colors.fg, fontSize: 26, fontWeight: "600" },
+  tokenSelectorContract: { color: colors.muted, fontSize: 10, fontFamily: "monospace" },
   flipButton: { alignSelf: "center", width: 42, height: 42, borderRadius: 21, backgroundColor: colors.bg2, borderWidth: 1, borderColor: colors.line, alignItems: "center", justifyContent: "center", marginVertical: -2 },
   settingsGrid: { gap: 12 },
   optionGroup: { gap: 7 },

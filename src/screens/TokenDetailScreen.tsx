@@ -99,6 +99,7 @@ export function TokenDetailScreen({ route, navigation }: RootStackScreenProps<"T
             contract={contract}
             symbol={symbol}
             icon={asset.icon}
+            tracked
             size={56}
             textSize={20}
             backgroundColor={iconBg}
