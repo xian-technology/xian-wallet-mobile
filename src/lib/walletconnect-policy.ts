@@ -64,13 +64,45 @@ function namespaceChains(key: string, namespace: ProposalNamespace): string[] {
   return key.includes(":") ? [key] : namespace.chains ?? [];
 }
 
-export function buildRequiredXianApprovedNamespaces(input: {
+/**
+ * The scope a dapp asks for. SignClient.connect() sends its required namespaces
+ * as optional ones, so a proposal without required scope is read from those.
+ * What the wallet cannot serve there is left out instead of refused.
+ */
+function requestedNamespaces(
+  proposal: WalletConnectProposalScope,
+  caipChainId: string
+): Record<string, ProposalNamespace> {
+  const required = proposal.requiredNamespaces ?? {};
+  if (Object.keys(required).length > 0) {
+    return required;
+  }
+  const served = Object.entries(proposal.optionalNamespaces ?? {}).filter(
+    ([key, namespace]) =>
+      key.split(":", 1)[0] === XIAN_WALLETCONNECT_NAMESPACE &&
+      namespaceChains(key, namespace).includes(caipChainId)
+  );
+  return Object.fromEntries(
+    served.map(([key, { methods = [], events = [] }]) => [
+      key,
+      {
+        chains: [caipChainId],
+        methods: methods.filter((method) =>
+          (XIAN_WALLETCONNECT_METHODS as readonly string[]).includes(method)),
+        events: events.filter((event) =>
+          (XIAN_WALLETCONNECT_EVENTS as readonly string[]).includes(event)),
+      },
+    ])
+  );
+}
+
+export function buildXianApprovedNamespaces(input: {
   proposal: WalletConnectProposalScope;
   chainId: string;
   account: string;
 }): Record<string, WalletConnectApprovedNamespace> {
   const caipChainId = xianChainIdToCaip2(input.chainId);
-  const requiredNamespaces = input.proposal.requiredNamespaces ?? {};
+  const requiredNamespaces = requestedNamespaces(input.proposal, caipChainId);
   const methods: string[] = [];
   const events: string[] = [];
   let foundXianNamespace = false;
@@ -113,13 +145,13 @@ export function buildRequiredXianApprovedNamespaces(input: {
   if (!foundXianNamespace || methods.length === 0) {
     throw new WalletConnectScopeError(
       "UNSUPPORTED_NAMESPACE_KEY",
-      "WalletConnect proposal has no required Xian method scope"
+      "WalletConnect proposal has no Xian method scope for this wallet"
     );
   }
 
   // WalletConnect's helper normally merges optional permissions. Supplying a
   // proposal with optionalNamespaces removed makes the approval exactly the
-  // required scope the user reviewed.
+  // scope the user reviewed.
   return buildApprovedNamespaces({
     proposal: {
       ...input.proposal,

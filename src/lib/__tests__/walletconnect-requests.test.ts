@@ -159,7 +159,7 @@ jest.mock("../signing-policy", () => ({ isUnsafeMessageToSign: () => false }));
 jest.mock("../walletconnect-policy", () => ({
   ...(jest.requireActual("../walletconnect-policy") as object),
   authorizeXianWalletConnectRequest: jest.fn(() => ({ account: MOCK_ACCOUNT, chainId: MOCK_CHAIN_ID })),
-  buildRequiredXianApprovedNamespaces: jest.fn(() => ({})),
+  buildXianApprovedNamespaces: jest.fn(),
 }));
 
 import { SimulationFailedError } from "../simulation";
@@ -740,6 +740,11 @@ describe("WalletConnect proposal resolution", () => {
     mockRejectSession.mockReset();
     mockRejectSession.mockImplementation(async () => undefined);
     mockStorage.loadWalletState.mockImplementation(async () => WALLET_STATE);
+    mockPolicy.buildXianApprovedNamespaces!.mockReturnValue(granted(MOCK_CHAIN_ID));
+  });
+
+  const granted = (chainId: string) => ({
+    xian: { chains: [`xian:${chainId}`], methods: ["xian_sendCall"], events: [], accounts: [] },
   });
 
   async function queueProposal(
@@ -771,15 +776,23 @@ describe("WalletConnect proposal resolution", () => {
     throw new Error("proposal was not queued");
   }
 
-  it("summarizes the chains and methods a proposal requires", async () => {
+  it("refuses to connect to a network other than the one shown", async () => {
+    const id = await queueProposal();
+    mockPolicy.buildXianApprovedNamespaces!.mockReturnValue(granted("xian-other"));
+
+    await expect(approveWalletConnectProposal(id)).rejects.toThrow("network changed");
+    expect(mockApproveSession).not.toHaveBeenCalled();
+  });
+
+  it("shows the chains and methods that approving a proposal grants", async () => {
     const id = await queueProposal();
 
     expect(getWalletConnectState().proposals.find((proposal) => proposal.id === id)).toMatchObject({
       name: "Dapp",
       url: "https://app.example",
       icon: "icon-a",
-      requiredChains: [`xian:${MOCK_CHAIN_ID}`, `xian:${MOCK_CHAIN_ID}`],
-      requiredMethods: ["xian_sendCall", "xian_signMessage"],
+      chains: [`xian:${MOCK_CHAIN_ID}`],
+      methods: ["xian_sendCall"],
       verification: { status: "unverified" },
     });
   });

@@ -48,7 +48,7 @@ import { isUnsafeMessageToSign } from "./signing-policy";
 import { SimulationFailedError } from "./simulation";
 import {
   authorizeXianWalletConnectRequest,
-  buildRequiredXianApprovedNamespaces,
+  buildXianApprovedNamespaces,
   WalletConnectScopeError,
   walletConnectVerification,
   type WalletConnectApprovedNamespace,
@@ -92,8 +92,9 @@ export interface DappSessionProposal {
   description?: string;
   url?: string;
   icon?: string;
-  requiredChains: string[];
-  requiredMethods: string[];
+  /** What approving grants. */
+  chains: string[];
+  methods: string[];
   verification: WalletConnectVerification;
   raw: WalletKitTypes.SessionProposal;
 }
@@ -521,7 +522,7 @@ function authorizePendingRequest(
   });
 }
 
-async function requiredNamespacesForProposal(
+async function approvedNamespacesForProposal(
   proposal: WalletKitTypes.SessionProposal
 ): Promise<Record<string, WalletConnectApprovedNamespace>> {
   const state = await loadWalletState();
@@ -530,7 +531,7 @@ async function requiredNamespacesForProposal(
   }
   const rpc = rpcClientForState(state);
   const chainId = await activeChainIdForState(state, rpc);
-  return buildRequiredXianApprovedNamespaces({
+  return buildXianApprovedNamespaces({
     proposal: proposal.params,
     chainId,
     account: state.publicKey,
@@ -538,22 +539,18 @@ async function requiredNamespacesForProposal(
 }
 
 function proposalSummary(
-  proposal: WalletKitTypes.SessionProposal
+  proposal: WalletKitTypes.SessionProposal,
+  { xian }: Record<string, WalletConnectApprovedNamespace>
 ): DappSessionProposal {
   const metadata = proposal.params.proposer.metadata as WalletConnectMetadata;
-  const required = Object.entries(proposal.params.requiredNamespaces ?? {});
-  const requiredChains = required.flatMap(([key, namespace]) =>
-    key.includes(":") ? [key] : namespace.chains ?? []
-  );
-  const requiredMethods = required.flatMap(([, namespace]) => namespace.methods ?? []);
   return {
     id: proposal.id,
     name: metadataName(metadata),
     description: metadata.description,
     url: metadata.url,
     icon: metadata.icons?.[0],
-    requiredChains,
-    requiredMethods,
+    chains: xian?.chains ?? [],
+    methods: xian?.methods ?? [],
     verification: walletConnectVerification(proposal.verifyContext),
     raw: proposal
   };
@@ -795,10 +792,10 @@ function attachListeners(client: WalletKitClient): void {
   client.on("session_proposal", (proposal) => {
     void (async () => {
       try {
-        await requiredNamespacesForProposal(proposal);
+        const granted = await approvedNamespacesForProposal(proposal);
         proposals = [
           ...proposals.filter((entry) => entry.id !== proposal.id),
-          proposalSummary(proposal)
+          proposalSummary(proposal, granted)
         ];
       } catch (error) {
         const reason =
@@ -1034,7 +1031,10 @@ export async function approveWalletConnectProposal(id: number): Promise<void> {
   }
   const pending = claimPendingProposal(id);
   try {
-    const approvedNamespaces = await requiredNamespacesForProposal(pending.raw);
+    const approvedNamespaces = await approvedNamespacesForProposal(pending.raw);
+    if (approvedNamespaces.xian?.chains?.join() !== pending.chains.join()) {
+      throw new Error("The network changed. Reject this connection and connect again.");
+    }
     const session = await walletKit.approveSession({
       id,
       namespaces: approvedNamespaces

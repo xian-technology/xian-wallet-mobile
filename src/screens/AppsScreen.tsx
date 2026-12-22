@@ -507,11 +507,11 @@ export function AppsScreen() {
             <Text style={styles.meta}>{activeProposal.url}</Text>
             <Text style={styles.dialogLabel}>Chains</Text>
             <Text style={styles.dialogValue}>
-              {activeProposal.requiredChains.join(", ") || "Optional"}
+              {activeProposal.chains.join(", ")}
             </Text>
             <Text style={styles.dialogLabel}>Methods</Text>
             <Text style={styles.dialogValue}>
-              {activeProposal.requiredMethods.join(", ") || "Optional"}
+              {activeProposal.methods.join(", ")}
             </Text>
           </View>
         ) : null}

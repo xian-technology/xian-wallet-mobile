@@ -32,7 +32,7 @@ jest.mock(
 import {
   authorizeXianWalletConnectRequest,
   walletConnectVerification,
-  buildRequiredXianApprovedNamespaces,
+  buildXianApprovedNamespaces,
   type WalletConnectProposalScope,
 } from "../walletconnect-policy";
 
@@ -40,7 +40,7 @@ const ACCOUNT = "ab".repeat(32);
 
 describe("WalletConnect least-privilege policy", () => {
   it("approves only required Xian permissions and ignores optional scope", () => {
-    const namespaces = buildRequiredXianApprovedNamespaces({
+    const namespaces = buildXianApprovedNamespaces({
       chainId: "xian-local",
       account: ACCOUNT,
       proposal: {
@@ -65,6 +65,35 @@ describe("WalletConnect least-privilege policy", () => {
       xian: {
         chains: ["xian:xian-local"],
         methods: ["xian_requestAccounts", "xian_signMessage"],
+        events: ["accountsChanged"],
+        accounts: [`xian:xian-local:${ACCOUNT}`],
+      },
+    });
+  });
+
+  it("approves the served part of a scope the WalletConnect SDK moved to optional", () => {
+    // SignClient.connect() sends every required namespace as an optional one.
+    const namespaces = buildXianApprovedNamespaces({
+      chainId: "xian-local",
+      account: ACCOUNT,
+      proposal: {
+        requiredNamespaces: {},
+        optionalNamespaces: {
+          eip155: { chains: ["eip155:1"], methods: ["eth_sendTransaction"], events: ["message"] },
+          xian: {
+            chains: ["xian:xian-other", "xian:xian-local"],
+            methods: ["xian_sendCall", "xian_deleteWallet"],
+            events: ["accountsChanged", "privateKeyChanged"],
+          },
+          "xian:xian-local": { methods: ["xian_signMessage"], events: [] },
+        },
+      },
+    });
+
+    expect(namespaces).toEqual({
+      xian: {
+        chains: ["xian:xian-local"],
+        methods: ["xian_sendCall", "xian_signMessage"],
         events: ["accountsChanged"],
         accounts: [`xian:xian-local:${ACCOUNT}`],
       },
@@ -112,22 +141,20 @@ describe("WalletConnect least-privilege policy", () => {
       reason: "UNSUPPORTED_EVENTS",
     },
     {
-      label: "optional-only proposal",
+      label: "optional-only proposal without a scope the wallet serves",
       proposal: {
         requiredNamespaces: {},
         optionalNamespaces: {
-          xian: {
-            chains: ["xian:xian-local"],
-            methods: ["xian_signMessage"],
-            events: [],
-          },
+          eip155: { chains: ["eip155:1"], methods: ["xian_signMessage"], events: [] },
+          xian: { chains: ["xian:xian-other"], methods: ["xian_signMessage"], events: [] },
+          "xian:xian-local": { methods: ["xian_deleteWallet"], events: [] },
         },
       },
       reason: "UNSUPPORTED_NAMESPACE_KEY",
     },
   ])("rejects an adversarial $label proposal", ({ proposal, reason }) => {
     expect(() =>
-      buildRequiredXianApprovedNamespaces({
+      buildXianApprovedNamespaces({
         proposal: proposal as WalletConnectProposalScope,
         chainId: "xian-local",
         account: ACCOUNT,

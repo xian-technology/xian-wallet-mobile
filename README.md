@@ -94,7 +94,7 @@ app covers:
 | Review activity | `Activity` | shows indexed history and local pending submissions, including signed private payments |
 | Manage networks | `Networks`, `Settings` | stores RPC / dashboard presets and switches active network |
 | Advanced contract call | `AdvancedTx` | loads contract methods, validates kwargs JSON, estimates chi, sends tx |
-| WalletConnect dapps | `Apps`, walletconnect lib | pair via QR or `wc:` URI, approve required-only Xian scopes, enforce each live session request, and disconnect sessions |
+| WalletConnect dapps | `Apps`, walletconnect lib | pair via QR or `wc:` URI, approve exactly the Xian scopes shown, enforce each live session request, and disconnect sessions |
 | Encrypted backup | `Settings`, wallet-backup lib | export encrypted backup JSON via Share sheet; import a backup file or pasted JSON |
 
 The default network preset points at `http://127.0.0.1:26657`, which is

@@ -159,8 +159,8 @@ describe("AppsScreen", () => {
         id: 3,
         name: "Dapp",
         url: "https://app.example",
-        requiredChains: ["xian:xian-local"],
-        requiredMethods: ["xian_sendCall"],
+        chains: ["xian:xian-local"],
+        methods: ["xian_sendCall"],
         verification,
       }],
     });

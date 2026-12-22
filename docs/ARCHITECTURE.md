@@ -21,7 +21,7 @@ store, biometrics, QR scanning, sharing, and WalletConnect sessions.
 - `src/lib/transaction-review.ts`: reviewed account/network binding and stale
   simulation rejection before loading signing material.
 - `src/lib/walletconnect.ts`, `src/lib/walletconnect-policy.ts`,
-  `src/lib/signing-policy.ts`: dapp sessions, required-only namespace scope,
+  `src/lib/signing-policy.ts`: dapp sessions, the namespace scope shown at approval,
   live request authorization, and request-approval policy.
 - `src/lib/wallet-backup.ts`: encrypted backup import/export validation.
 - `src/lib/biometrics.ts`: biometric unlock support with password fallback.
