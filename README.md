@@ -139,9 +139,9 @@ npm run test
 - **Password-protected storage.** Vaults and encrypted backups use AES-256-GCM
   with PBKDF2-SHA256 at 600,000 iterations. Readers accept work factors from
   600,000 through 2,000,000 and validate encryption parameters before deriving a key.
-- **Dapp authority is explicit.** WalletConnect approves only required Xian
-  methods/events on the active chain, never silently grants optional scope, and
-  rechecks the live session method, chain, and account before every request.
+- **Dapp authority is explicit.** WalletConnect grants exactly the Xian
+  methods and events shown for approval, on the active chain, and rechecks the
+  live session method, chain, and account before every request.
   External message signatures use the versioned chain/account-bound Xian
   message envelope.
 - **SDK lives elsewhere.** Wire formats, RPC contracts, and signing
