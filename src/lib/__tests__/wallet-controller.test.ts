@@ -45,15 +45,7 @@ jest.mock("../storage", () => {
     ),
     clearBiometricSessionKey: jest.fn(async () => {
       mockStoredBiometricSession = null;
-    }),
-    loadRequestState: jest.fn(async () => null),
-    saveRequestState: jest.fn(async () => undefined),
-    deleteRequestState: jest.fn(async () => undefined),
-    listRequestStates: jest.fn(async () => []),
-    loadApprovalState: jest.fn(async () => null),
-    saveApprovalState: jest.fn(async () => undefined),
-    deleteApprovalState: jest.fn(async () => undefined),
-    listApprovalStates: jest.fn(async () => [])
+    })
   };
 
   return {

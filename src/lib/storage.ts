@@ -16,8 +16,6 @@ const SESSION_KEY = "xian_unlocked_session";
 const BIOMETRIC_SESSION_KEY = "xian_biometric_session_key";
 const BIOMETRIC_ENABLED_KEY = "xian_biometric_enabled";
 const CONTACTS_KEY = "xian_contacts";
-const REQUEST_PREFIX = "xian_req_";
-const APPROVAL_PREFIX = "xian_approval_";
 const DEX_AVAILABILITY_KEY = "xian_dex_availability";
 
 async function getSecureStoreItem(
@@ -118,26 +116,6 @@ export interface StoredBiometricSessionKey {
   publicKey: string;
   sessionKey: string;
   enabledAt: number;
-}
-
-export interface StoredProviderRequest {
-  requestId: string;
-  origin: string;
-  request: unknown;
-  createdAt: number;
-  updatedAt: number;
-  status: string;
-  approvalId?: string;
-  result?: unknown;
-  error?: unknown;
-}
-
-export interface PersistedApproval {
-  id: string;
-  requestId: string;
-  record: unknown;
-  view: unknown;
-  windowId?: number;
 }
 
 export interface Contact {
@@ -411,86 +389,6 @@ export async function clearBiometricSessionKey(): Promise<void> {
   await AsyncStorage.removeItem(BIOMETRIC_ENABLED_KEY);
 }
 
-// Provider requests
-export async function loadRequestState(
-  requestId: string
-): Promise<StoredProviderRequest | null> {
-  const raw = await AsyncStorage.getItem(REQUEST_PREFIX + requestId);
-  if (!raw) return null;
-  try {
-    return JSON.parse(raw);
-  } catch {
-    return null;
-  }
-}
-
-export async function saveRequestState(
-  state: StoredProviderRequest
-): Promise<void> {
-  await AsyncStorage.setItem(
-    REQUEST_PREFIX + state.requestId,
-    JSON.stringify(state)
-  );
-}
-
-export async function deleteRequestState(requestId: string): Promise<void> {
-  await AsyncStorage.removeItem(REQUEST_PREFIX + requestId);
-}
-
-export async function listRequestStates(): Promise<StoredProviderRequest[]> {
-  const keys = await AsyncStorage.getAllKeys();
-  const reqKeys = keys.filter((k) => k.startsWith(REQUEST_PREFIX));
-  if (reqKeys.length === 0) return [];
-  const results: StoredProviderRequest[] = [];
-  for (const key of reqKeys) {
-    const raw = await AsyncStorage.getItem(key);
-    if (raw) {
-      try { results.push(JSON.parse(raw)); } catch { /* skip */ }
-    }
-  }
-  return results;
-}
-
-// Approvals
-export async function loadApprovalState(
-  approvalId: string
-): Promise<PersistedApproval | null> {
-  const raw = await AsyncStorage.getItem(APPROVAL_PREFIX + approvalId);
-  if (!raw) return null;
-  try {
-    return JSON.parse(raw);
-  } catch {
-    return null;
-  }
-}
-
-export async function saveApprovalState(
-  state: PersistedApproval
-): Promise<void> {
-  await AsyncStorage.setItem(
-    APPROVAL_PREFIX + state.id,
-    JSON.stringify(state)
-  );
-}
-
-export async function deleteApprovalState(approvalId: string): Promise<void> {
-  await AsyncStorage.removeItem(APPROVAL_PREFIX + approvalId);
-}
-
-export async function listApprovalStates(): Promise<PersistedApproval[]> {
-  const keys = await AsyncStorage.getAllKeys();
-  const appKeys = keys.filter((k) => k.startsWith(APPROVAL_PREFIX));
-  if (appKeys.length === 0) return [];
-  const results: PersistedApproval[] = [];
-  for (const key of appKeys) {
-    const raw = await AsyncStorage.getItem(key);
-    if (raw) {
-      try { results.push(JSON.parse(raw)); } catch { /* skip */ }
-    }
-  }
-  return results;
-}
-
 // Contacts
 export async function loadContacts(): Promise<Contact[]> {
   const raw = await AsyncStorage.getItem(CONTACTS_KEY);
@@ -574,13 +472,5 @@ export function createMobileStore() {
     loadBiometricSessionKey,
     saveBiometricSessionKey,
     clearBiometricSessionKey,
-    loadRequestState,
-    saveRequestState,
-    deleteRequestState,
-    listRequestStates,
-    loadApprovalState,
-    saveApprovalState,
-    deleteApprovalState,
-    listApprovalStates,
   };
 }
