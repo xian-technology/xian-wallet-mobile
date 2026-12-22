@@ -4,6 +4,9 @@
  * but leaves unused (rounded down, burned).
  */
 
+/** Extra chi not worth a warning: half of the 10-chi margin a DEX adds to a swap. */
+const ACCEPTED_EXTRA_CHI = 5;
+
 export type UnusedChiSeverity = "none" | "caution" | "high";
 
 export interface UnusedChiCost {
@@ -13,7 +16,7 @@ export interface UnusedChiCost {
   unused: number;
   /** What the unused chi costs: half of it, rounded down. */
   extraChi: number;
-  /** none: at most the SDK margin's 1 chi; high: the extra at least doubles the fee. */
+  /** none: at most ACCEPTED_EXTRA_CHI; high: the extra at least doubles the fee. */
   severity: UnusedChiSeverity;
 }
 
@@ -28,7 +31,7 @@ export function unusedChiCost(input: { supplied: number; estimated: number }): U
   }
   const unused = Math.max(supplied - estimated, 0);
   const extraChi = Math.floor(unused / 2);
-  const severity = extraChi <= 1 ? "none" : extraChi >= estimated ? "high" : "caution";
+  const severity = extraChi <= ACCEPTED_EXTRA_CHI ? "none" : extraChi >= estimated ? "high" : "caution";
   return { supplied, estimated, unused, extraChi, severity };
 }
 

@@ -26,6 +26,12 @@ describe("unusedChiCost", () => {
     expect(unusedChiCost({ supplied: 258, estimated: 255 })).toMatchObject({ extraChi: 1, severity: "none" });
   });
 
+  it("accepts the 10-chi margin of a DEX swap, and warns above it", () => {
+    expect(unusedChiCost({ supplied: 3_860, estimated: 3_850 })).toMatchObject({ extraChi: 5, severity: "none" });
+    expect(unusedChiCost({ supplied: 3_861, estimated: 3_850 })).toMatchObject({ extraChi: 5, severity: "none" });
+    expect(unusedChiCost({ supplied: 3_862, estimated: 3_850 })).toMatchObject({ extraChi: 6, severity: "caution" });
+  });
+
   it("warns when unused chi costs extra and escalates once the extra doubles the fee", () => {
     expect(unusedChiCost({ supplied: 601, estimated: 400 })).toMatchObject({ unused: 201, extraChi: 100, severity: "caution" });
     expect(unusedChiCost({ supplied: 1_200, estimated: 400 })).toMatchObject({ extraChi: 400, severity: "high" });
