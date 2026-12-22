@@ -66,9 +66,15 @@ import {
   loadDexAvailability,
   loadBiometricSessionKey,
   loadUnlockedSession,
+  removeTrustedDappPolicy,
   saveDexAvailability,
   saveUnlockedSession,
+  touchTrustedDappPolicy,
+  updateWalletState,
+  upsertTrustedDappPolicy,
 } from "../storage";
+import type { XianDappPolicy } from "@xian-tech/provider";
+import { loadMissingAssetIcons } from "../asset-icons";
 
 describe("wallet state replacement", () => {
   let saved: string | null;
@@ -129,6 +135,68 @@ describe("wallet state replacement", () => {
     expect(await loadWalletState()).toBeNull();
     await replaceWalletState(replacement);
     expect(await loadWalletState()).toEqual(replacement);
+  });
+});
+
+describe("overlapping wallet changes", () => {
+  let saved: string | null;
+  const rule = { id: "rule", origin: "wc:a", methods: ["xian_sendCall"] } as unknown as XianDappPolicy;
+  const wallet = {
+    publicKey: "account", activeNetworkId: "local", connectedOrigins: [],
+    trustedDappPolicies: [rule], watchedAssets: [{ contract: "currency" }, { contract: "con_gone" }]
+  } as unknown as StoredWalletState;
+
+  beforeEach(() => {
+    saved = JSON.stringify(wallet);
+    mockAsyncStorage.getItem.mockImplementation(async () => saved);
+    mockAsyncStorage.setItem.mockImplementation(async (...args: unknown[]) => { saved = String(args[1]); });
+  });
+
+  it("keeps a rule revoked while it is being used and another one is added", async () => {
+    await Promise.all([
+      touchTrustedDappPolicy("rule"),
+      upsertTrustedDappPolicy({ ...rule, id: "other", origin: "wc:b" }),
+      removeTrustedDappPolicy("rule"),
+      touchTrustedDappPolicy("rule"),
+    ]);
+    expect((await loadWalletState())!.trustedDappPolicies).toEqual([expect.objectContaining({ id: "other" })]);
+  });
+
+  it("changes nothing without a wallet", async () => {
+    saved = null;
+    const update = jest.fn((state: StoredWalletState) => state);
+    await expect(updateWalletState(update)).resolves.toBeNull();
+    expect(update).not.toHaveBeenCalled();
+    expect(saved).toBeNull();
+  });
+
+  it("keeps what the user changed while token metadata was loading", async () => {
+    let answer!: () => void;
+    const slow = new Promise<void>((resolve) => { answer = resolve; });
+    const loading = loadMissingAssetIcons(wallet, async (contract) => {
+      await slow;
+      if (contract === "con_gone") throw new Error("Module con_gone not found");
+      return { logoUrl: "https://x.example/logo.png", logoSvg: null };
+    });
+    await removeTrustedDappPolicy("rule");
+    await updateWalletState((state) => ({ ...state, publicKey: "new account" }));
+    answer();
+    const result = await loading;
+
+    expect(result).toEqual(await loadWalletState());
+    expect(result).toMatchObject({
+      publicKey: "new account",
+      trustedDappPolicies: [],
+      watchedAssets: [{ contract: "currency", icon: "https://x.example/logo.png" }, { contract: "con_gone" }],
+      assetNetworkStates: { local: { con_gone: { status: "not_found" } } },
+    });
+  });
+
+  it("does not write when no metadata was found", async () => {
+    mockAsyncStorage.setItem.mockClear();
+    const result = await loadMissingAssetIcons(wallet, async () => { throw new Error("offline"); });
+    expect(result).toBe(wallet);
+    expect(mockAsyncStorage.setItem).not.toHaveBeenCalled();
   });
 });
 

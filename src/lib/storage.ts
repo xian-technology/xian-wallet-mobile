@@ -182,6 +182,23 @@ export async function saveWalletState(state: StoredWalletState): Promise<void> {
   });
 }
 
+/**
+ * Changes part of the stored wallet. The change is applied to the latest state,
+ * one writer at a time: a writer that saved a state it read earlier would undo
+ * what the user did since, such as revoking a rule. Null without a wallet.
+ */
+export async function updateWalletState(
+  update: (state: StoredWalletState) => StoredWalletState
+): Promise<StoredWalletState | null> {
+  return walletStateWrites.run(async () => {
+    const current = await loadWalletState();
+    if (!current) return null;
+    const next = update(current);
+    await AsyncStorage.setItem(WALLET_STATE_KEY, JSON.stringify(next));
+    return next;
+  });
+}
+
 /** Explicit wallet creation/import may replace the previous encryption context. */
 export async function replaceWalletState(state: StoredWalletState): Promise<void> {
   const serialized = JSON.stringify(state);
@@ -504,57 +521,42 @@ export async function loadTrustedDappPolicies(): Promise<XianDappPolicy[]> {
 export async function upsertTrustedDappPolicy(
   policy: XianDappPolicy
 ): Promise<void> {
-  const state = await loadWalletState();
-  if (!state) {
-    throw new Error("no wallet configured");
-  }
-  const policies = currentTrustedPolicies(state);
-  await saveWalletState({
+  const updated = await updateWalletState((state) => ({
     ...state,
     trustedDappPolicies: [
-      ...policies.filter(
+      ...currentTrustedPolicies(state).filter(
         (existing) => !xianDappPoliciesHaveSameScope(existing, policy)
       ),
       policy
     ]
-  });
+  }));
+  if (!updated) {
+    throw new Error("no wallet configured");
+  }
 }
 
 export async function touchTrustedDappPolicy(policyId: string): Promise<void> {
-  const state = await loadWalletState();
-  if (!state) {
-    return;
-  }
-  const policies = currentTrustedPolicies(state);
-  if (!policies.some((policy) => policy.id === policyId)) {
-    return;
-  }
-  const now = Date.now();
-  await saveWalletState({
+  await updateWalletState((state) => ({
     ...state,
-    trustedDappPolicies: policies.map((policy) =>
+    trustedDappPolicies: currentTrustedPolicies(state).map((policy) =>
       policy.id === policyId
         ? {
             ...policy,
-            lastUsedAt: now,
+            lastUsedAt: Date.now(),
             useCount: (policy.useCount ?? 0) + 1
           }
         : policy
     )
-  });
+  }));
 }
 
 export async function removeTrustedDappPolicy(policyId: string): Promise<void> {
-  const state = await loadWalletState();
-  if (!state) {
-    return;
-  }
-  await saveWalletState({
+  await updateWalletState((state) => ({
     ...state,
     trustedDappPolicies: currentTrustedPolicies(state).filter(
       (policy) => policy.id !== policyId
     )
-  });
+  }));
 }
 
 // Build the store object matching WalletControllerStore interface

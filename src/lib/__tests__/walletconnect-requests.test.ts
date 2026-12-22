@@ -87,7 +87,7 @@ jest.mock(
 );
 jest.mock("../storage", () => ({
   loadWalletState: jest.fn(async () => null),
-  saveWalletState: jest.fn(async () => undefined),
+  updateWalletState: jest.fn(async () => null),
   touchTrustedDappPolicy: jest.fn(async () => undefined),
   upsertTrustedDappPolicy: jest.fn(async () => undefined),
 }));
@@ -840,9 +840,8 @@ describe("WalletConnect proposal resolution", () => {
 
     expect(mockApproveSession).toHaveBeenCalledTimes(1);
     expect(mockRejectSession).not.toHaveBeenCalled();
-    expect(mockStorage.saveWalletState).toHaveBeenCalledWith(
-      expect.objectContaining({ connectedOrigins: ["wc:new-topic"] })
-    );
+    const update = mockStorage.updateWalletState!.mock.calls.at(-1)![0] as (state: object) => object;
+    expect(update({ connectedOrigins: ["wc:old"] })).toMatchObject({ connectedOrigins: ["wc:old", "wc:new-topic"] });
     expect(getWalletConnectState().proposals.some((proposal) => proposal.id === id)).toBe(false);
   });
 

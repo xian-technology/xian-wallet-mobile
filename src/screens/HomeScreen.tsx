@@ -16,7 +16,7 @@ import {
   loadDexAvailability,
   loadWalletState,
   saveDexAvailability,
-  saveWalletState,
+  updateWalletState,
 } from "../lib/storage";
 import { SwipeableRow } from "../components/SwipeableRow";
 import { DraggableList } from "../components/DraggableList";
@@ -140,27 +140,21 @@ export function HomeScreen({ navigation }: HomeTabScreenProps<"Home">) {
   }, [checkDexAvailability, refresh, refreshBalances]);
 
   const reorderAsset = async (fromIndex: number, toIndex: number) => {
-    const ws = await loadWalletState();
-    if (!ws) return;
-    const s = sortAssets(ws.watchedAssets);
-    const [moved] = s.splice(fromIndex, 1);
-    if (moved) s.splice(toIndex, 0, moved);
-    s.forEach((a, i) => { a.order = i; });
-    ws.watchedAssets = s;
-    await saveWalletState(ws);
+    await updateWalletState((ws) => {
+      const s = sortAssets(ws.watchedAssets);
+      const [moved] = s.splice(fromIndex, 1);
+      if (moved) s.splice(toIndex, 0, moved);
+      return { ...ws, watchedAssets: s.map((a, order) => ({ ...a, order })) };
+    });
     await refresh();
   };
 
   const toggleHide = async (contract: string) => {
     lightTap();
-    const ws = await loadWalletState();
-    if (!ws) return;
-    const a = ws.watchedAssets.find((x) => x.contract === contract);
+    const a = state.watchedAssets.find((x) => x.contract === contract);
     if (!a || isAssetUnavailableOnActiveNetwork(state, a)) return;
-    const nextState = updateAssetNetworkState(ws, contract, {
-      hidden: !isAssetHiddenOnActiveNetwork(state, a),
-    });
-    await saveWalletState(nextState);
+    const hidden = !isAssetHiddenOnActiveNetwork(state, a);
+    await updateWalletState((ws) => updateAssetNetworkState(ws, contract, { hidden }));
     await refresh();
   };
 
@@ -198,11 +192,11 @@ export function HomeScreen({ navigation }: HomeTabScreenProps<"Home">) {
       showToast(`No token found at ${contractName}.`, "danger");
       return;
     }
-    const nextState = updateAssetNetworkState(
+    await updateWalletState((current) => updateAssetNetworkState(
       {
-        ...ws,
+        ...current,
         watchedAssets: [
-          ...ws.watchedAssets,
+          ...current.watchedAssets.filter((a) => a.contract !== contractName),
           {
             contract: contractName,
             name: meta?.name ?? undefined,
@@ -217,8 +211,7 @@ export function HomeScreen({ navigation }: HomeTabScreenProps<"Home">) {
         lastCheckedAt: new Date().toISOString(),
         error: meta ? undefined : "Token contract not found on this network",
       }
-    );
-    await saveWalletState(nextState);
+    ));
     setPendingUnavailableTokenContract(null);
     setAddTokenValue("");
     showToast(

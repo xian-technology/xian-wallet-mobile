@@ -22,7 +22,8 @@ import { Button } from "../components/Button";
 import { Input } from "../components/Input";
 import { Card } from "../components/Card";
 import { useWallet } from "../lib/wallet-context";
-import { saveWalletState, loadWalletState } from "../lib/storage";
+import { updateWalletState } from "../lib/storage";
+import { putNetwork } from "../lib/network-presets";
 import { parseWalletBackupJson } from "../lib/wallet-backup";
 import { assertRpcTransportAllowed } from "../lib/network-security";
 import { lightTap } from "../lib/haptics";
@@ -224,24 +225,22 @@ export function SettingsScreen({ navigation }: HomeTabScreenProps<"Settings">) {
       showToast("Name and RPC URL are required.", "warning");
       return;
     }
-    const ws = await loadWalletState();
-    if (!ws) return;
-    const preset = ws.networkPresets.find((p) => p.id === state.activeNetworkId);
-    if (!preset) return;
+    if (!activePreset) return;
     try {
       assertRpcTransportAllowed(netRpcUrl.trim(), netAllowInsecureHttp);
     } catch (e) {
       showToast(e instanceof Error ? e.message : "Invalid network settings.", "danger");
       return;
     }
-    preset.name = netName.trim();
-    preset.rpcUrl = netRpcUrl.trim();
-    preset.dashboardUrl = netDashboardUrl.trim() || undefined;
-    preset.chainId = netChainId.trim() || undefined;
-    preset.allowInsecureHttp = netAllowInsecureHttp;
-    ws.rpcUrl = preset.rpcUrl;
-    ws.dashboardUrl = preset.dashboardUrl;
-    await saveWalletState(ws);
+    const preset = {
+      id: activePreset.id,
+      name: netName.trim(),
+      rpcUrl: netRpcUrl.trim(),
+      dashboardUrl: netDashboardUrl.trim() || undefined,
+      chainId: netChainId.trim() || undefined,
+      allowInsecureHttp: netAllowInsecureHttp,
+    };
+    await updateWalletState((ws) => putNetwork(ws, preset));
     setEditingNetwork(false);
     showToast("Network updated.", "success");
     await refresh();

@@ -14,7 +14,7 @@ import {
   loadWalletState,
   loadContacts,
   saveContacts,
-  saveWalletState,
+  updateWalletState,
 } from "./storage";
 import { loadUnlockedWalletMaterial } from "./wallet-controller";
 import { XianRpcClient } from "./rpc-client";
@@ -26,11 +26,8 @@ import {
   type SubmittedActivityTx,
 } from "./local-activity";
 import type { TxHistoryRecord } from "./rpc-client";
-import {
-  isMissingContractError,
-  messageFromUnknown,
-  updateAssetNetworkState,
-} from "./assets";
+import { updateAssetNetworkState } from "./assets";
+import { loadMissingAssetIcons } from "./asset-icons";
 import { rpcClientForState } from "./network-client";
 
 export type { StoredWalletState, Contact };
@@ -163,61 +160,6 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     });
   }, [activityKey]);
 
-  const hydrateWatchedAssetIcons = useCallback(
-    async (walletState: StoredWalletState): Promise<StoredWalletState> => {
-      const assetsMissingIcons = walletState.watchedAssets.some(
-        (asset) => !asset.icon?.trim()
-      );
-      if (!assetsMissingIcons) {
-        return walletState;
-      }
-
-      let changed = false;
-      let nextWalletState = walletState;
-      const watchedAssets = await Promise.all(
-        walletState.watchedAssets.map(async (asset) => {
-          if (asset.icon?.trim()) {
-            return asset;
-          }
-          try {
-            const metadata = await rpcRef.current.getTokenMetadata(asset.contract);
-            const icon = metadata.logoUrl ?? metadata.logoSvg ?? undefined;
-            if (!icon) {
-              return asset;
-            }
-            changed = true;
-            return {
-              ...asset,
-              icon,
-            };
-          } catch (error) {
-            if (isMissingContractError(error)) {
-              nextWalletState = updateAssetNetworkState(nextWalletState, asset.contract, {
-                status: "not_found",
-                lastCheckedAt: new Date().toISOString(),
-                error: messageFromUnknown(error),
-              });
-              changed = true;
-            }
-            return asset;
-          }
-        })
-      );
-
-      if (!changed) {
-        return walletState;
-      }
-
-      const nextState = {
-        ...nextWalletState,
-        watchedAssets,
-      };
-      await saveWalletState(nextState);
-      return nextState;
-    },
-    []
-  );
-
   const refresh = useCallback(async () => {
     let walletState = await loadWalletState();
     const session = await loadUnlockedWalletMaterial();
@@ -225,7 +167,8 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
 
     if (walletState) {
       rpcRef.current = rpcClientForState(walletState);
-      walletState = await hydrateWatchedAssetIcons(walletState);
+      walletState = await loadMissingAssetIcons(walletState, (contract) =>
+        rpcRef.current.getTokenMetadata(contract));
     }
 
     const activePreset = walletState
@@ -260,7 +203,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       trustedDappPolicies: walletState?.trustedDappPolicies ?? [],
       contacts,
     }));
-  }, [hydrateWatchedAssetIcons]);
+  }, []);
 
   const refreshBalances = useCallback(async () => {
     const walletState = await loadWalletState();
@@ -275,38 +218,20 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     const balances = Object.fromEntries(
       balanceResults.map((result) => [result.contract, result.balance])
     );
-    let nextWalletState = walletState;
-    const checkedAt = new Date().toISOString();
-    for (const result of balanceResults) {
-      nextWalletState = updateAssetNetworkState(nextWalletState, result.contract, {
-        status: result.status,
-        lastCheckedAt: checkedAt,
-        error: result.error,
-      });
-    }
-    const latestState = await loadWalletState();
-    if (latestState?.publicKey === walletState.publicKey) {
-      const networkId = walletState.activeNetworkId;
-      const latestStates = latestState.assetNetworkStates ?? {};
-      const latestNetworkState = latestStates[networkId] ?? {};
-      const fetchedNetworkState = nextWalletState.assetNetworkStates?.[networkId] ?? {};
-      nextWalletState = {
-        ...latestState,
-        assetNetworkStates: {
-          ...latestStates,
-          [networkId]: {
-            ...latestNetworkState,
-            ...fetchedNetworkState,
-          },
-        },
-      };
-      await saveWalletState(nextWalletState);
-    }
+    const lastCheckedAt = new Date().toISOString();
+    const updated = await updateWalletState((latest) =>
+      latest.publicKey !== walletState.publicKey || latest.activeNetworkId !== walletState.activeNetworkId
+        ? latest
+        : balanceResults.reduce(
+            (next, { contract, status, error }) =>
+              updateAssetNetworkState(next, contract, { status, lastCheckedAt, error }),
+            latest
+          ));
 
     setState((prev) => ({
       ...prev,
       assetBalances: balances,
-      assetNetworkStates: nextWalletState.assetNetworkStates ?? {},
+      assetNetworkStates: updated?.assetNetworkStates ?? {},
       balancesLoading: false,
     }));
   }, []);

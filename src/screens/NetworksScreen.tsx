@@ -7,7 +7,8 @@ import { Input } from "../components/Input";
 import { Card } from "../components/Card";
 import { ConfirmDialog } from "../components/AppDialog";
 import { useWallet } from "../lib/wallet-context";
-import { loadWalletState, saveWalletState } from "../lib/storage";
+import { updateWalletState } from "../lib/storage";
+import { putNetwork, removeNetwork, selectNetwork } from "../lib/network-presets";
 import { assertRpcTransportAllowed } from "../lib/network-security";
 
 export function NetworksScreen() {
@@ -51,31 +52,15 @@ export function NetworksScreen() {
       return;
     }
 
-    const ws = await loadWalletState();
-    if (!ws) return;
-
-    if (editing === "new") {
-      const id = `custom-${Date.now()}`;
-      ws.networkPresets.push({
-        id,
-        name: name.trim(),
-        rpcUrl: rpcUrl.trim(),
-        dashboardUrl: dashboardUrl.trim() || undefined,
-        chainId: chainId.trim() || undefined,
-        allowInsecureHttp,
-      });
-    } else {
-      const preset = ws.networkPresets.find((p) => p.id === editing);
-      if (preset) {
-        preset.name = name.trim();
-        preset.rpcUrl = rpcUrl.trim();
-        preset.dashboardUrl = dashboardUrl.trim() || undefined;
-        preset.chainId = chainId.trim() || undefined;
-        preset.allowInsecureHttp = allowInsecureHttp;
-      }
-    }
-
-    await saveWalletState(ws);
+    const preset = {
+      id: editing === "new" ? `custom-${Date.now()}` : editing!,
+      name: name.trim(),
+      rpcUrl: rpcUrl.trim(),
+      dashboardUrl: dashboardUrl.trim() || undefined,
+      chainId: chainId.trim() || undefined,
+      allowInsecureHttp,
+    };
+    await updateWalletState((ws) => putNetwork(ws, preset));
     setEditing(null);
     showToast("Network saved.", "success");
     await refresh();
@@ -89,16 +74,7 @@ export function NetworksScreen() {
     if (!deleteNetworkId) return;
     setDeleting(true);
     try {
-      const ws = await loadWalletState();
-      if (!ws) return;
-      ws.networkPresets = ws.networkPresets.filter((p) => p.id !== deleteNetworkId);
-      if (ws.activeNetworkId === deleteNetworkId && ws.networkPresets.length > 0) {
-        const fallback = ws.networkPresets[0]!;
-        ws.activeNetworkId = fallback.id;
-        ws.rpcUrl = fallback.rpcUrl;
-        ws.dashboardUrl = fallback.dashboardUrl;
-      }
-      await saveWalletState(ws);
+      await updateWalletState((ws) => removeNetwork(ws, deleteNetworkId));
       setDeleteNetworkId(null);
       showToast("Network removed.", "info");
       await refresh();
@@ -108,15 +84,13 @@ export function NetworksScreen() {
   };
 
   const handleSwitch = async (id: string) => {
-    const ws = await loadWalletState();
-    if (!ws) return;
-    const preset = ws.networkPresets.find((p) => p.id === id);
-    if (!preset) return;
-    ws.activeNetworkId = id;
-    ws.rpcUrl = preset.rpcUrl;
-    ws.dashboardUrl = preset.dashboardUrl;
-    await saveWalletState(ws);
-    showToast(`Switched to ${preset.name}.`, "success");
+    const updated = await updateWalletState((ws) => {
+      const preset = ws.networkPresets.find((p) => p.id === id);
+      return preset ? selectNetwork(ws, preset) : ws;
+    });
+    const active = updated?.networkPresets.find((p) => p.id === id);
+    if (!active) return;
+    showToast(`Switched to ${active.name}.`, "success");
     await refresh();
   };
 

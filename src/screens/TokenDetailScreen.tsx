@@ -8,7 +8,7 @@ import { Button } from "../components/Button";
 import { ConfirmDialog } from "../components/AppDialog";
 import { TokenAvatar } from "../components/TokenAvatar";
 import { useWallet } from "../lib/wallet-context";
-import { loadWalletState, saveWalletState } from "../lib/storage";
+import { updateWalletState } from "../lib/storage";
 import {
   isAssetUnavailableOnActiveNetwork,
   removeAssetNetworkState,
@@ -72,12 +72,21 @@ export function TokenDetailScreen({ route, navigation }: RootStackScreenProps<"T
     setConfirmRemoveAsset(true);
   };
 
+  const changeDecimals = async (step: number) => {
+    lightTap();
+    await updateWalletState((ws) => ({
+      ...ws,
+      watchedAssets: ws.watchedAssets.map((a) => a.contract === contract
+        ? { ...a, decimals: Math.max(0, (a.decimals ?? 0) + step) }
+        : a),
+    }));
+    await refresh();
+  };
+
   const confirmRemoveAssetAction = async () => {
     setRemovingAsset(true);
     try {
-      const ws = await loadWalletState();
-      if (!ws) return;
-      await saveWalletState(removeAssetNetworkState({
+      await updateWalletState((ws) => removeAssetNetworkState({
         ...ws,
         watchedAssets: ws.watchedAssets.filter((a) => a.contract !== contract),
       }, contract));
@@ -131,30 +140,14 @@ export function TokenDetailScreen({ route, navigation }: RootStackScreenProps<"T
             <View style={styles.decimalsControls}>
               <TouchableOpacity
                 style={styles.decBtn}
-                onPress={async () => {
-                  lightTap();
-                  const ws = await loadWalletState();
-                  if (!ws) return;
-                  const a = ws.watchedAssets.find((x) => x.contract === contract);
-                  if (a) a.decimals = Math.max(0, (a.decimals ?? 0) - 1);
-                  await saveWalletState(ws);
-                  await refresh();
-                }}
+                onPress={() => void changeDecimals(-1)}
               >
                 <Feather name="minus" size={14} color={colors.fg} />
               </TouchableOpacity>
               <Text style={styles.decimalsValue}>{asset.decimals ?? 0}</Text>
               <TouchableOpacity
                 style={styles.decBtn}
-                onPress={async () => {
-                  lightTap();
-                  const ws = await loadWalletState();
-                  if (!ws) return;
-                  const a = ws.watchedAssets.find((x) => x.contract === contract);
-                  if (a) a.decimals = (a.decimals ?? 0) + 1;
-                  await saveWalletState(ws);
-                  await refresh();
-                }}
+                onPress={() => void changeDecimals(1)}
               >
                 <Feather name="plus" size={14} color={colors.fg} />
               </TouchableOpacity>

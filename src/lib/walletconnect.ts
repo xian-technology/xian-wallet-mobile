@@ -31,8 +31,8 @@ import {
 
 import {
   loadWalletState,
-  saveWalletState,
   touchTrustedDappPolicy,
+  updateWalletState,
   upsertTrustedDappPolicy,
   type StoredWalletState,
 } from "./storage";
@@ -293,25 +293,16 @@ async function updateWalletConnectOrigin(
   topic: string,
   connected: boolean
 ): Promise<void> {
-  const state = await loadWalletState();
-  if (!state) {
-    return;
-  }
   const origin = wcOrigin(topic);
-  const origins = new Set(state.connectedOrigins);
-  if (connected) {
-    origins.add(origin);
-  } else {
-    origins.delete(origin);
-  }
-  await saveWalletState({
-    ...state,
-    connectedOrigins: [...origins],
-    trustedDappPolicies: connected
-      ? state.trustedDappPolicies ?? []
-      : (state.trustedDappPolicies ?? []).filter(
-          (policy) => policy.origin !== origin
-        )
+  await updateWalletState((state) => {
+    const others = state.connectedOrigins.filter((entry) => entry !== origin);
+    return {
+      ...state,
+      connectedOrigins: connected ? [...others, origin] : others,
+      trustedDappPolicies: connected
+        ? state.trustedDappPolicies ?? []
+        : (state.trustedDappPolicies ?? []).filter((policy) => policy.origin !== origin)
+    };
   });
 }
 
@@ -498,13 +489,13 @@ async function executeXianRequest(
 
     case "xian_watchAsset": {
       const asset = normalizeWatchAsset(firstParamObject(request.params));
-      await saveWalletState({
-        ...state,
+      await updateWalletState((current) => ({
+        ...current,
         watchedAssets: [
-          ...state.watchedAssets.filter((entry) => entry.contract !== asset.contract),
+          ...current.watchedAssets.filter((entry) => entry.contract !== asset.contract),
           asset
         ]
-      });
+      }));
       return true;
     }
 
