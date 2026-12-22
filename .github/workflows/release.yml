@@ -32,7 +32,7 @@ jobs:
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
         with:
           repository: ${{ github.repository_owner }}/xian-contracting
-          ref: d079ba06bacf7b2aa4532c4ce2c2b1ef987a8042
+          ref: 21601b0e4d10ba1b7dbf626153bea0a7f33771f4
           path: xian-contracting
 
       - name: Set up Node.js
