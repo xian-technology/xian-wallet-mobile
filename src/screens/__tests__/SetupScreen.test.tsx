@@ -59,6 +59,17 @@ describe("SetupScreen", () => {
     await waitFor(() => expect(mockRefresh).toHaveBeenCalled());
   });
 
+  it.each([
+    ["Seed", "Enter your 12 or 24 word seed phrase"],
+    ["Key", "64-character hex key"],
+  ])("keeps the typed %s from the keyboard's suggestions and autofill", async (mode, placeholder) => {
+    const screen = await render(<SetupScreen />);
+    await fireEvent.press(screen.getByText(mode));
+    expect(screen.getByPlaceholderText(placeholder).props).toMatchObject({
+      autoCapitalize: "none", autoComplete: "off", autoCorrect: false, spellCheck: false,
+    });
+  });
+
   it("passes key imports through to the controller", async () => {
     mockCreateWallet.mockImplementation(async () => ({}));
 

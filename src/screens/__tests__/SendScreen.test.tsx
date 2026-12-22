@@ -185,6 +185,8 @@ describe("SendScreen", () => {
     await fireEvent.changeText(screen.getByPlaceholderText("0.00"), "1");
     await fireEvent.press(screen.getByText("Review"));
     await waitFor(() => expect(screen.getByText("Send Transaction")).toBeTruthy());
+    // Two recipients can share their first and last characters: show all of them.
+    expect(screen.getByText("ab".repeat(32)).props.numberOfLines).toBeUndefined();
     expect(mockEstimateChi).toHaveBeenCalledWith(expect.objectContaining({
       kwargs: { to: "ab".repeat(32), amount: 1 }
     }));

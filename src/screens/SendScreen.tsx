@@ -174,8 +174,6 @@ export function SendScreen({ navigation, route }: RootStackScreenProps<"Send">) 
     }
   };
 
-  const truncHash = (h: string) => h.length > 20 ? `${h.slice(0, 10)}...${h.slice(-8)}` : h;
-
   // ── Contact picker modal ────────────────────────────────────
   const contactModal = (
     <Modal visible={showContacts} transparent animationType="slide">
@@ -286,7 +284,7 @@ export function SendScreen({ navigation, route }: RootStackScreenProps<"Send">) 
             <View style={styles.sectionLabelWrap}>
               <Text style={styles.sectionLabel}>Arguments</Text>
             </View>
-            <Row label="to" value={truncHash(call.kwargs.to)} mono />
+            <Row label="to" value={call.kwargs.to} mono />
             <Row label="amount" value={amountValue} />
           </Card>
 
@@ -372,7 +370,7 @@ function Row({ label, value, mono }: { label: string; value: string; mono?: bool
   return (
     <View style={styles.detailRow}>
       <Text style={styles.detailLabel}>{label}</Text>
-      <Text style={[styles.detailValue, mono && styles.mono]} numberOfLines={1}>{value}</Text>
+      <Text style={[styles.detailValue, mono && styles.mono]}>{value}</Text>
     </View>
   );
 }

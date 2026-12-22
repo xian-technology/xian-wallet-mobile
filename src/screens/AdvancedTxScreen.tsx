@@ -299,7 +299,7 @@ export function AdvancedTxScreen({ navigation }: RootStackScreenProps<"AdvancedT
 }
 
 function Row({ label, value, mono }: { label: string; value: string; mono?: boolean }) {
-  return (<View style={styles.detailRow}><Text style={styles.detailLabel}>{label}</Text><Text style={[styles.detailValue, mono && styles.mono]} numberOfLines={1}>{value}</Text></View>);
+  return (<View style={styles.detailRow}><Text style={styles.detailLabel}>{label}</Text><Text style={[styles.detailValue, mono && styles.mono]}>{value}</Text></View>);
 }
 
 

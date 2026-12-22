@@ -22,6 +22,10 @@ import { lightTap } from "../lib/haptics";
 
 type Mode = "create" | "seed" | "key" | "backup";
 const SETUP_FORM_MIN_HEIGHT = 470;
+/** A typed seed or key must not reach the keyboard's dictionary, spelling service or autofill. */
+const SECRET_INPUT = {
+  autoCapitalize: "none", autoComplete: "off", autoCorrect: false, spellCheck: false,
+} as const;
 
 export function SetupScreen() {
   const { refresh, controller } = useWallet();
@@ -201,6 +205,7 @@ export function SetupScreen() {
                 placeholder="Enter your 12 or 24 word seed phrase"
                 multiline
                 numberOfLines={3}
+                {...SECRET_INPUT}
                 style={{ minHeight: 80, textAlignVertical: "top" }}
               />
             )}
@@ -210,8 +215,7 @@ export function SetupScreen() {
                 value={privateKey}
                 onChangeText={setPrivateKey}
                 placeholder="64-character hex key"
-                autoCapitalize="none"
-                autoCorrect={false}
+                {...SECRET_INPUT}
               />
             )}
             {mode === "backup" && (
