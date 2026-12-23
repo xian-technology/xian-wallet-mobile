@@ -411,11 +411,6 @@ function currentTrustedPolicies(state: StoredWalletState): XianDappPolicy[] {
     : [];
 }
 
-export async function loadTrustedDappPolicies(): Promise<XianDappPolicy[]> {
-  const state = await loadWalletState();
-  return state ? currentTrustedPolicies(state) : [];
-}
-
 export async function upsertTrustedDappPolicy(
   policy: XianDappPolicy
 ): Promise<void> {
