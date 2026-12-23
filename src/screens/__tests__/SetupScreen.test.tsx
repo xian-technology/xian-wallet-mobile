@@ -45,8 +45,8 @@ describe("SetupScreen", () => {
     mockCreateWallet.mockImplementation(async () => ({ mnemonic }));
 
     const screen = await render(<SetupScreen />);
-    await fireEvent.changeText(screen.getByPlaceholderText("Wallet password"), "secret123");
-    await fireEvent.changeText(screen.getByPlaceholderText("Confirm password"), "secret123");
+    await fireEvent.changeText(screen.getByPlaceholderText("At least 12 characters"), "secret password");
+    await fireEvent.changeText(screen.getByPlaceholderText("Confirm password"), "secret password");
     await fireEvent.press(screen.getByText("Create Wallet"));
 
     await waitFor(() => expect(screen.getByText("Recovery Seed")).toBeTruthy());
@@ -57,6 +57,44 @@ describe("SetupScreen", () => {
 
     await fireEvent.press(screen.getByText("I've saved my seed"));
     await waitFor(() => expect(mockRefresh).toHaveBeenCalled());
+  });
+
+  it.each(["Create Wallet", "Import from Key"])("%s refuses a password below 12 characters", async (action) => {
+    mockCreateWallet.mockImplementation(async () => ({}));
+    const screen = await render(<SetupScreen />);
+    if (action === "Import from Key") await fireEvent.press(screen.getByText("Key"));
+    const type = async (password: string) => {
+      await fireEvent.changeText(screen.getByPlaceholderText("At least 12 characters"), password);
+      const confirmation = screen.queryByPlaceholderText("Confirm password");
+      if (confirmation) await fireEvent.changeText(confirmation, password);
+      await fireEvent.press(screen.getByText(action));
+    };
+
+    await type("12345678901");
+    expect(screen.getByText("Password must be at least 12 characters.")).toBeTruthy();
+    expect(mockCreateWallet).not.toHaveBeenCalled();
+    await type("123456789012");
+    await waitFor(() => expect(mockCreateWallet).toHaveBeenCalledTimes(1));
+  });
+
+  it("restores a backup that has an older, shorter password", async () => {
+    mockImportWalletBackup.mockImplementation(async () => undefined);
+    const backup = {
+      version: 2,
+      kind: "xian-wallet-backup",
+      encryption: {
+        algorithm: "AES-256-GCM", kdf: "PBKDF2-SHA256", iterations: 600_000, salt: "salt", iv: "iv",
+      },
+      ciphertext: "ciphertext",
+    };
+    const screen = await render(<SetupScreen />);
+    await fireEvent.press(screen.getByText("Backup"));
+    await fireEvent.changeText(screen.getByPlaceholderText("Backup password"), "secret");
+    await fireEvent.changeText(
+      screen.getByPlaceholderText("Paste encrypted backup JSON"), JSON.stringify(backup)
+    );
+    await fireEvent.press(screen.getByText("Import Backup"));
+    await waitFor(() => expect(mockImportWalletBackup).toHaveBeenCalledWith(backup, "secret"));
   });
 
   it.each([
@@ -75,7 +113,7 @@ describe("SetupScreen", () => {
 
     const screen = await render(<SetupScreen />);
     await fireEvent.press(screen.getByText("Key"));
-    await fireEvent.changeText(screen.getByPlaceholderText("Wallet password"), "secret123");
+    await fireEvent.changeText(screen.getByPlaceholderText("At least 12 characters"), "secret password");
     await fireEvent.changeText(
       screen.getByPlaceholderText("64-character hex key"),
       "11".repeat(32)
@@ -84,7 +122,7 @@ describe("SetupScreen", () => {
 
     await waitFor(() =>
       expect(mockCreateWallet).toHaveBeenCalledWith({
-        password: "secret123",
+        password: "secret password",
         privateKey: "11".repeat(32),
         networkName: "Local node",
         chainId: undefined,

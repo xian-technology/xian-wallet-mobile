@@ -27,6 +27,9 @@ const SECRET_INPUT = {
   autoCapitalize: "none", autoComplete: "off", autoCorrect: false, spellCheck: false,
 } as const;
 
+/** Applies to new wallets; restored backups keep their password. */
+const MIN_WALLET_PASSWORD_LENGTH = 12;
+
 export function SetupScreen() {
   const { refresh, controller } = useWallet();
   const [mode, setMode] = useState<Mode>("create");
@@ -52,8 +55,8 @@ export function SetupScreen() {
       setError(mode === "backup" ? "Enter the backup password." : "Enter a wallet password.");
       return;
     }
-    if (mode !== "backup" && password.length < 6) {
-      setError("Password must be at least 6 characters.");
+    if (mode !== "backup" && password.length < MIN_WALLET_PASSWORD_LENGTH) {
+      setError(`Password must be at least ${MIN_WALLET_PASSWORD_LENGTH} characters.`);
       return;
     }
     if (mode === "create" && password !== confirmPassword) {
@@ -186,7 +189,7 @@ export function SetupScreen() {
               secureTextEntry
               value={password}
               onChangeText={setPassword}
-              placeholder={mode === "backup" ? "Backup password" : "Wallet password"}
+              placeholder={mode === "backup" ? "Backup password" : `At least ${MIN_WALLET_PASSWORD_LENGTH} characters`}
             />
             {mode === "create" && (
               <Input
