@@ -183,6 +183,8 @@ npm run test
 - `src/theme/` — the light and dark palettes, type styles and the brand mark.
   Red is kept for signing and for what needs the user; other main actions are
   ink.
+- `modules/key-derivation/` — PBKDF2 from the system's own crypto. In JavaScript
+  the 600,000 rounds of a wallet password take a minute on a phone.
 - `android/` — native Android project produced by Expo prebuild.
 - `ios/` — native iOS project produced by Expo prebuild.
 - `assets/` — app icons, splash images, fonts.

@@ -57,3 +57,4 @@ graphify-out/
 # Quality-tool output (crapper, dryer, mutator)
 .metrics/
 target/
+modules/*/android/build/

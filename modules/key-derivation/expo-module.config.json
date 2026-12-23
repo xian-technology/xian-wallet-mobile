@@ -1,0 +1,5 @@
+{
+  "platforms": ["apple", "android"],
+  "apple": { "modules": ["KeyDerivationModule"] },
+  "android": { "modules": ["org.xian.keyderivation.KeyDerivationModule"] }
+}

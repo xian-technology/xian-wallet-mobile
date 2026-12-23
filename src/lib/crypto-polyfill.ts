@@ -3,6 +3,8 @@ import "react-native-get-random-values";
 import { gcm } from "@noble/ciphers/aes.js";
 import { pbkdf2Async } from "@noble/hashes/pbkdf2.js";
 import { sha256 } from "@noble/hashes/sha2.js";
+import { setBackupKeyDerivation, type BackupKeyDerivation } from "@xian-tech/client";
+import { requireOptionalNativeModule } from "expo";
 
 const AES_GCM_IV_BYTES = 12;
 const AES_256_KEY_BYTES = 32;
@@ -33,11 +35,16 @@ export function letScreenPaint(): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, PAINT_MS));
 }
 
+/** The phone's own crypto (modules/key-derivation). A test, or an app that lacks the module, has none. */
+const native = requireOptionalNativeModule<{ pbkdf2Sha256: BackupKeyDerivation }>("XianKeyDerivation");
+if (native) setBackupKeyDerivation(pbkdf2DeriveKey);
+
 export async function pbkdf2DeriveKey(
   password: Uint8Array,
   salt: Uint8Array,
   iterations: number
 ): Promise<Uint8Array> {
+  if (native) return native.pbkdf2Sha256(password, salt, iterations);
   await letScreenPaint();
   return pbkdf2Async(sha256, password, salt, {
     c: iterations,

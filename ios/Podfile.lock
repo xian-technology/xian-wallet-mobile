@@ -2163,6 +2163,8 @@ PODS:
     - ReactCommon/turbomodule/core
     - ReactNativeDependencies
     - Yoga
+  - XianKeyDerivation (1.0.0):
+    - ExpoModulesCore
   - Yoga (0.0.0)
   - YttriumWrapper (0.10.54)
   - ZXingObjC/Core (3.6.9)
@@ -2274,6 +2276,7 @@ DEPENDENCIES:
   - ReactNativeDependencies (from `../node_modules/react-native/third-party-podspecs/ReactNativeDependencies.podspec`)
   - RNScreens (from `../node_modules/react-native-screens`)
   - RNSVG (from `../node_modules/react-native-svg`)
+  - XianKeyDerivation (from `../modules/key-derivation/ios`)
   - Yoga (from `../node_modules/react-native/ReactCommon/yoga`)
 
 SPEC REPOS:
@@ -2485,6 +2488,8 @@ EXTERNAL SOURCES:
     :path: "../node_modules/react-native-screens"
   RNSVG:
     :path: "../node_modules/react-native-svg"
+  XianKeyDerivation:
+    :path: "../modules/key-derivation/ios"
   Yoga:
     :path: "../node_modules/react-native/ReactCommon/yoga"
 
@@ -2590,6 +2595,7 @@ SPEC CHECKSUMS:
   ReactNativeDependencies: 6738e602b46fd24aa453cd58267ec3bb8bf29d27
   RNScreens: 05b877358c403ad6b9d816e725f8a3d56cc5325d
   RNSVG: ffe18ba0e8fbad864bf22d6f0060a4ee88ec9bf3
+  XianKeyDerivation: fa2304c111e24ba748cbf9b60bd92e433e1e2ec4
   Yoga: 18b74b3ade30bebc1904004dfaceae1dd02a330a
   YttriumWrapper: 850d3c5bfa7815ad9962591ff3c1b289039266f2
   ZXingObjC: 8898711ab495761b2dbbdec76d90164a6d7e14c5

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "@jest/globals";
+import { describe, expect, it, jest } from "@jest/globals";
 
 import {
   aesGcmDecrypt,
@@ -30,6 +30,27 @@ describe("crypto polyfill", () => {
     await expect(pbkdf2DeriveKey(utf8("password"), utf8("salt"), 2)).resolves.toEqual(
       Uint8Array.from(Buffer.from("ae4d0c95af6b46d32d0adff928f06dd02a303f8ef3c251dfd6e2d85a95474c43", "hex"))
     );
+  });
+
+  // JavaScript takes a minute for what the phone's own crypto does in a second.
+  it("leaves the work to the phone's own crypto where there is one", async () => {
+    const key = new Uint8Array(32).fill(7);
+    const pbkdf2Sha256 = jest.fn(async (..._args: unknown[]) => key);
+    const setBackupKeyDerivation = jest.fn();
+    jest.resetModules();
+    jest.doMock("expo", () => ({ requireOptionalNativeModule: () => ({ pbkdf2Sha256 }) }));
+    jest.doMock("@xian-tech/client", () => ({ setBackupKeyDerivation }));
+    try {
+      const native = require("../crypto-polyfill") as typeof import("../crypto-polyfill");
+      await expect(native.pbkdf2DeriveKey(utf8("password"), utf8("salt"), 600_000)).resolves.toBe(key);
+      expect(pbkdf2Sha256).toHaveBeenCalledWith(utf8("password"), utf8("salt"), 600_000);
+      // The backups the SDK writes take the same way.
+      expect(setBackupKeyDerivation).toHaveBeenCalledWith(native.pbkdf2DeriveKey);
+    } finally {
+      jest.dontMock("expo");
+      jest.dontMock("@xian-tech/client");
+      jest.resetModules();
+    }
   });
 
   it("lets the screen show that it is busy before it holds up the app", async () => {
