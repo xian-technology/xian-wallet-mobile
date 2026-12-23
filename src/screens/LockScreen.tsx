@@ -33,6 +33,8 @@ export function LockScreen() {
   const [removing, setRemoving] = useState(false);
   const biometricAutoPromptedRef = useRef(false);
   const useBiometricOnly = biometricAvailable && !passwordFallback;
+  // Whoever locks the wallet still looks at the phone: asked at once, their face would open it again.
+  const waitsForTap = biometricFailureCount > 0 || controller?.lockedByHand() === true;
 
   useEffect(() => {
     let active = true;
@@ -115,6 +117,7 @@ export function LockScreen() {
     if (
       !biometricChecked ||
       !useBiometricOnly ||
+      waitsForTap ||
       biometricAutoPromptedRef.current ||
       biometricLoading
     ) {
@@ -123,7 +126,7 @@ export function LockScreen() {
 
     biometricAutoPromptedRef.current = true;
     void handleBiometricUnlock();
-  }, [biometricChecked, biometricLoading, handleBiometricUnlock, useBiometricOnly]);
+  }, [biometricChecked, biometricLoading, handleBiometricUnlock, useBiometricOnly, waitsForTap]);
 
   const removeWallet = async () => {
     if (!controller) return;
@@ -139,6 +142,11 @@ export function LockScreen() {
 
   const waiting = !biometricChecked || (useBiometricOnly && biometricLoading);
   const askPassword = biometricChecked && !useBiometricOnly;
+  const hint = () => {
+    if (askPassword) return "Enter your password to unlock.";
+    if (!biometricChecked) return "One moment…";
+    return waitsForTap && !waiting ? "The wallet is locked." : `Confirm ${biometricLabel} to unlock.`;
+  };
   const seal = <Seal size={76} />;
 
   return (
@@ -159,11 +167,11 @@ export function LockScreen() {
                   onSubmitEditing={handleUnlock}
                   returnKeyType="go"
                 />
-                <Button title="Unlock" onPress={handleUnlock} loading={loading} />
+                <Button title="Unlock" keepsKeyboard onPress={handleUnlock} loading={loading} />
               </>
             )}
-            {useBiometricOnly && biometricFailureCount > 0 && !waiting && (
-              <Button title={`Try ${biometricLabel} again`} onPress={() => void handleBiometricUnlock()} />
+            {useBiometricOnly && waitsForTap && !waiting && (
+              <Button title={biometricFailureCount > 0 ? `Try ${biometricLabel} again` : `Unlock with ${biometricLabel}`} onPress={() => void handleBiometricUnlock()} />
             )}
             <Button title="Forgot your password?" variant="ghost" onPress={() => setConfirmRemove(true)} />
           </>
@@ -174,7 +182,7 @@ export function LockScreen() {
           {waiting ? <Pulse>{seal}</Pulse> : seal}
           <Txt kind="display" style={{ marginTop: 8 }}>Xian Wallet</Txt>
           <Txt tone="muted" center>
-            {askPassword ? "Enter your password to unlock." : biometricChecked ? `Confirm ${biometricLabel} to unlock.` : "One moment…"}
+            {hint()}
           </Txt>
           {state.publicKey && <AddressChip address={state.publicKey} />}
         </View>

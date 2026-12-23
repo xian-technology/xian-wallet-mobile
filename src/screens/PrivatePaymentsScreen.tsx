@@ -96,7 +96,7 @@ function PaymentReview({ review }: { review: PrivatePaymentReview }) {
 export function PrivatePaymentsScreen({
   route,
 }: Partial<Pick<RootStackScreenProps<"PrivatePayments">, "route">> = {}) {
-  const { state, notifyActivityChanged } = useWallet();
+  const { state, sessionDeadline, notifyActivityChanged } = useWallet();
   const colors = useColors();
   const styles = useStyles();
   const chain = state.networkPresets?.find(
@@ -207,7 +207,7 @@ export function PrivatePaymentsScreen({
     const id = generation.current;
     const current = () =>
       id === generation.current &&
-      (!state.sessionExpiresAt || Date.now() < state.sessionExpiresAt);
+      Date.now() < sessionDeadline.current;
     inFlight.current = true;
     setMessage("");
     setProgress(label);

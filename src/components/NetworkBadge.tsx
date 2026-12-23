@@ -1,62 +1,42 @@
-import React, { useEffect, useState, useCallback } from "react";
-import { Pressable, View } from "react-native";
+import React from "react";
+import { Pressable, useWindowDimensions, View } from "react-native";
 import { themed, useColors } from "../theme";
+import type { NetworkStatus } from "../lib/use-network-status";
 import { useWallet } from "../lib/wallet-context";
 import { lightTap } from "../lib/haptics";
 import { Txt } from "./Txt";
 
+const LOOKS: Record<NetworkStatus, { spoken: string; color: "ok" | "warning" | "danger"; found: string; tone: "success" | "warning" }> = {
+  checking: { spoken: "checking", color: "warning", found: "Checking…", tone: "warning" },
+  ready: { spoken: "online", color: "ok", found: "Connected.", tone: "success" },
+  unreachable: { spoken: "offline", color: "danger", found: "Node unreachable.", tone: "warning" },
+  mismatch: { spoken: "wrong chain", color: "danger", found: "This node runs a different chain.", tone: "warning" }
+};
+
 export function NetworkBadge() {
   const colors = useColors();
   const styles = useStyles();
-  const { state, rpc, refresh, refreshBalances, showToast } = useWallet();
-  const [status, setStatus] = useState<"checking" | "online" | "offline">("checking");
-
-  const checkStatus = useCallback(async () => {
-    setStatus("checking");
-    try {
-      const chainId = await Promise.race([
-        rpc.getChainId(),
-        new Promise<never>((_, reject) =>
-          setTimeout(() => reject(new Error("timeout")), 3000)
-        ),
-      ]);
-      const found = chainId ? "online" : "offline";
-      setStatus(found);
-      return found;
-    } catch {
-      setStatus("offline");
-      return "offline";
-    }
-  }, [rpc]);
-
-  useEffect(() => {
-    checkStatus();
-    const interval = setInterval(checkStatus, 30000);
-    return () => clearInterval(interval);
-  }, [checkStatus]);
-
-  const dotColor =
-    status === "online" ? colors.ok :
-    status === "offline" ? colors.danger :
-    colors.warning;
+  const { width } = useWindowDimensions();
+  const { state, networkStatus, checkNetwork, refresh, refreshBalances, showToast } = useWallet();
+  const { spoken, color } = LOOKS[networkStatus];
 
   const handlePress = async () => {
     lightTap();
     showToast("Refreshing…", "info");
-    const found = await checkStatus();
+    const status = LOOKS[await checkNetwork()];
     await refresh();
     await refreshBalances();
-    showToast(found === "online" ? "Connected." : "Node unreachable.", found === "online" ? "success" : "warning");
+    showToast(status.found, status.tone);
   };
 
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${state.activeNetworkName ?? "Network"}, ${status}. Refresh`}
+      accessibilityLabel={`${state.activeNetworkName ?? "Network"}, ${spoken}. Refresh`}
       onPress={handlePress}
-      style={styles.badge}
+      style={[styles.badge, { maxWidth: width * 0.35 }]}
     >
-      <View style={[styles.dot, { backgroundColor: dotColor }]} />
+      <View style={[styles.dot, { backgroundColor: colors[color] }]} />
       <Txt kind="label" tone="ink2" numberOfLines={1}>{state.activeNetworkName ?? "Network"}</Txt>
     </Pressable>
   );
@@ -67,7 +47,6 @@ const useStyles = themed((colors) => ({
     flexDirection: "row",
     alignItems: "center",
     gap: 7,
-    maxWidth: 170,
     paddingVertical: 6,
     paddingHorizontal: 12,
     borderRadius: 999,

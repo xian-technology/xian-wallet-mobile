@@ -188,8 +188,13 @@ describe("mobile hybrid custody with real SDK cryptography", () => {
     mockStoredSession = null;
     const fresh = createWalletController();
     await fresh.createWallet({ password: "fresh-password", privateKey: "44".repeat(32) });
+    await fresh.enableBiometricUnlock();
     await fresh.accountSecurity({ action: "restore", file: active, password });
     expect(mockStoredState!.publicKey).toBe(sender);
+    // Its key opens every account of the wallet, the new one too.
+    await fresh.lock();
+    await fresh.unlockWithBiometrics();
+    expect(await fresh.isUnlocked()).toBe(true);
     await fresh.accountSecurity({
       action: "begin",
       operation: "recover",
@@ -303,8 +308,8 @@ it.each(["http://127.0.0.1:26657", "http://127.0.0.1:36657"])(
       await controller.createWallet({
         password: "wallet-password", privateKey: VALID_PRIVATE_KEY, rpcUrl, chainId: "expected-chain"
       });
-      await expect(controller.accountSecurity({ action: "receive" })).rejects.toThrow(/configured expected-chain/);
-      await expect(controller.accountSecurity({ action: "begin", operation: "create" })).rejects.toThrow(/configured expected-chain/);
+      await expect(controller.accountSecurity({ action: "receive" })).rejects.toThrow(/runs chain different-chain, but the network is set to expected-chain/);
+      await expect(controller.accountSecurity({ action: "begin", operation: "create" })).rejects.toThrow(/runs chain different-chain, but the network is set to expected-chain/);
     } finally {
       jest.restoreAllMocks();
     }

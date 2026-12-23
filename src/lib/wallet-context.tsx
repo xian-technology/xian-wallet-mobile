@@ -7,7 +7,9 @@ import React, {
   useState,
 } from "react";
 
-import { observeSessionExpiry } from "./session-expiry";
+import { View } from "react-native";
+
+import { observeSessionExpiry, onUse, type SessionDeadline } from "./session-expiry";
 import {
   type StoredWalletState,
   type Contact,
@@ -16,7 +18,7 @@ import {
   saveContacts,
   updateWalletState,
 } from "./storage";
-import { loadUnlockedWalletMaterial } from "./wallet-controller";
+import { createWalletController, extendUnlockedSession, loadUnlockedWalletMaterial } from "./wallet-controller";
 import { XianRpcClient } from "./rpc-client";
 import { DEFAULT_PREFERENCES, loadPreferences, savePreferences, type Preferences } from "./preferences";
 import { applyTheme } from "../theme";
@@ -30,6 +32,8 @@ import type { TxHistoryRecord } from "./rpc-client";
 import { updateAssetNetworkState } from "./assets";
 import { loadMissingAssetIcons } from "./asset-icons";
 import { rpcClientForState } from "./network-client";
+import { toastTime } from "./toast-time";
+import { useNetworkStatus, type NetworkStatus } from "./use-network-status";
 
 export type { StoredWalletState, Contact };
 
@@ -39,11 +43,14 @@ export interface WalletAccount {
   name: string;
 }
 
+/** Whose balances these are. */
+const balanceOwner = ({ publicKey, activeNetworkId, rpcUrl }: Pick<WalletState, "publicKey" | "activeNetworkId" | "rpcUrl">) =>
+  JSON.stringify([publicKey, activeNetworkId, rpcUrl]);
+
 export interface WalletState {
   loading: boolean;
   hasWallet: boolean;
   unlocked: boolean;
-  sessionExpiresAt?: number;
   publicKey?: string;
   accounts: WalletAccount[];
   activeAccountIndex: number;
@@ -88,6 +95,9 @@ export type ToastMessage = ({
 
 export interface WalletContextValue {
   state: WalletState;
+  sessionDeadline: SessionDeadline;
+  networkStatus: NetworkStatus;
+  checkNetwork: () => Promise<NetworkStatus>;
   refresh: () => Promise<void>;
   refreshBalances: () => Promise<void>;
   setContacts: (contacts: Contact[]) => Promise<void>;
@@ -121,18 +131,19 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     contacts: [],
   });
 
-  const [controller, setController] = useState<WalletContextValue["controller"]>(null);
+  const [controller] = useState(createWalletController);
   const [toast, setToast] = useState<ToastMessage>(null);
   const [prefs, setPrefs] = useState(DEFAULT_PREFERENCES);
   const [activityRefreshRequest, setActivityRefreshRequest] = useState<ActivityRefreshRequest | null>(null);
   const rpcRef = useRef(new XianRpcClient("http://127.0.0.1:26657"));
+  const sessionDeadline = useRef(0);
   const toastTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   const showToast = useCallback(
     (message: string, tone: ToastTone = "info", options: ToastOptions = {}) => {
       setToast({ message, tone, ...options });
       if (toastTimer.current) clearTimeout(toastTimer.current);
-      const duration = options.duration ?? (options.action ? 6000 : 3000);
+      const duration = options.duration ?? toastTime(tone, options.action);
       toastTimer.current = setTimeout(() => setToast(null), duration);
     },
     []
@@ -186,12 +197,13 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
         }))
       : [];
 
+    // A touch may have moved the deadline while this was loading.
+    sessionDeadline.current = session ? Math.max(sessionDeadline.current, session.expiresAt) : 0;
     setState((prev) => ({
       ...prev,
       loading: false,
       hasWallet: walletState != null,
-      unlocked: session != null && session.expiresAt > Date.now(),
-      sessionExpiresAt: session?.expiresAt,
+      unlocked: sessionDeadline.current > Date.now(),
       publicKey: walletState?.publicKey,
       accounts,
       activeAccountIndex: walletState?.activeAccountIndex ?? 0,
@@ -204,6 +216,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       watchedAssets: walletState?.watchedAssets ?? [],
       assetNetworkStates: walletState?.assetNetworkStates ?? {},
       trustedDappPolicies: walletState?.trustedDappPolicies ?? [],
+      assetBalances: walletState && balanceOwner(walletState) === balanceOwner(prev) ? prev.assetBalances : {},
       contacts,
     }));
   }, []);
@@ -214,7 +227,8 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
 
     setState((prev) => ({ ...prev, balancesLoading: true }));
 
-    const balanceResults = await rpcRef.current.getMultipleBalanceResults(
+    const owner = balanceOwner(walletState);
+    const balanceResults = await rpcClientForState(walletState).getMultipleBalanceResults(
       walletState.publicKey,
       walletState.watchedAssets
     );
@@ -223,7 +237,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     );
     const lastCheckedAt = new Date().toISOString();
     const updated = await updateWalletState((latest) =>
-      latest.publicKey !== walletState.publicKey || latest.activeNetworkId !== walletState.activeNetworkId
+      balanceOwner(latest) !== owner
         ? latest
         : balanceResults.reduce(
             (next, { contract, status, error }) =>
@@ -231,12 +245,13 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
             latest
           ));
 
-    setState((prev) => ({
+    // After a switch, the balances of the new owner are on their way.
+    setState((prev) => balanceOwner(prev) !== owner ? prev : {
       ...prev,
       assetBalances: balances,
       assetNetworkStates: updated?.assetNetworkStates ?? {},
       balancesLoading: false,
-    }));
+    });
   }, []);
 
   const setContactsFn = useCallback(async (contacts: Contact[]) => {
@@ -245,32 +260,37 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   useEffect(() => {
-    import("./wallet-controller").then((mod) => {
-      setController(mod.createWalletController());
-    });
     loadPreferences().then(setPrefs);
     refresh();
   }, [refresh]);
 
   useEffect(() => {
-    const expiresAt = state.sessionExpiresAt;
-    if (!state.unlocked || !expiresAt) return;
-    return observeSessionExpiry(expiresAt, () => {
-      setState(s => s.sessionExpiresAt === expiresAt ? { ...s, unlocked: false, sessionExpiresAt: undefined } : s);
-    });
-  }, [state.unlocked, state.sessionExpiresAt]);
+    if (!state.unlocked) return;
+    return observeSessionExpiry(sessionDeadline, () => setState((prev) => ({ ...prev, unlocked: false })));
+  }, [state.unlocked]);
+
+  const [noteUse] = useState(() => onUse(() => {
+    void extendUnlockedSession().then((expiresAt) => {
+      if (expiresAt) sessionDeadline.current = expiresAt;
+    }, () => undefined); // The time then simply runs on.
+  }));
+
+  const { networkStatus, checkNetwork } = useNetworkStatus(rpcRef.current, state.unlocked && state.hasWallet && !state.loading);
 
   // Auto-fetch balances when unlocked
   useEffect(() => {
     if (state.unlocked && state.hasWallet && !state.loading) {
       refreshBalances();
     }
-  }, [state.unlocked, state.hasWallet, state.loading, state.publicKey, refreshBalances]);
+  }, [state.unlocked, state.hasWallet, state.loading, state.publicKey, state.activeNetworkId, state.rpcUrl, refreshBalances]);
 
   return (
     <WalletContext.Provider
       value={{
         state,
+        sessionDeadline,
+        networkStatus,
+        checkNetwork,
         refresh,
         refreshBalances,
         setContacts: setContactsFn,
@@ -285,7 +305,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
         notifyActivityChanged,
       }}
     >
-      {children}
+      <View style={{ flex: 1 }} onTouchStart={noteUse}>{children}</View>
     </WalletContext.Provider>
   );
 }

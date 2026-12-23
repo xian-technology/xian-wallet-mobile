@@ -151,6 +151,7 @@ const { __mockStore: mockStore } = jest.requireMock("../storage") as {
 
 import {
   createWalletController,
+  extendUnlockedSession,
   loadUnlockedWalletMaterial,
   WALLET_STATE_KDF_ITERATIONS,
 } from "../wallet-controller";
@@ -196,6 +197,18 @@ describe("wallet-controller", () => {
     mockStore.clearBiometricSessionKey.mockImplementation(async () => {
       mockStoredBiometricSession = null;
     });
+  });
+
+  it("remembers a lock by hand until the next unlock", async () => {
+    const controller = createWalletController();
+    await controller.createWallet({ password: "secret123", privateKey: VALID_PRIVATE_KEY });
+    expect(controller.lockedByHand()).toBe(false);
+    await controller.lock();
+    expect(controller.lockedByHand()).toBe(true);
+    await expect(controller.unlock("not this")).rejects.toThrow();
+    expect(controller.lockedByHand()).toBe(true);
+    await controller.unlock("secret123");
+    expect(controller.lockedByHand()).toBe(false);
   });
 
   it("keeps a lock effective when an older session save finishes late", async () => {
@@ -271,6 +284,60 @@ describe("wallet-controller", () => {
     expect(mockStoredSession).toBeNull();
   });
 
+  it("stays unlocked when the account changes after an app restart", async () => {
+    const controller = createWalletController();
+    await controller.createWallet({ password: "secret123", mnemonic: VALID_MNEMONIC });
+    const [first] = mockStoredState!.accounts!;
+    await controller.enableBiometricUnlock();
+    await controller.addAccount();
+    const restarted = createWalletController();
+    await restarted.switchAccount(first.index);
+    expect((await loadUnlockedWalletMaterial())?.state.publicKey).toBe(first.publicKey);
+    await restarted.switchAccount(1);
+    await restarted.lock();
+    await restarted.unlockWithBiometrics();
+    await expect(restarted.isUnlocked()).resolves.toBe(true);
+  });
+
+  it("does not open with the fingerprint key of another wallet", async () => {
+    const controller = createWalletController();
+    await controller.createWallet({ password: "secret123", privateKey: VALID_PRIVATE_KEY });
+    await controller.enableBiometricUnlock();
+    const foreign = mockStoredBiometricSession;
+    await controller.createWallet({ password: "other-secret", mnemonic: VALID_MNEMONIC });
+    await controller.lock();
+    mockStoredBiometricSession = foreign;
+    await expect(controller.unlockWithBiometrics()).rejects.toThrow();
+    await expect(controller.isUnlocked()).resolves.toBe(false);
+  });
+
+  it("counts the auto-lock time from the last use", async () => {
+    const controller = createWalletController();
+    await controller.createWallet({ password: "secret123", privateKey: VALID_PRIVATE_KEY });
+    const { expiresAt, ...unlocked } = mockStoredSession!;
+    const clock = jest.spyOn(Date, "now").mockReturnValue(expiresAt - 60_000);
+    try {
+      await expect(extendUnlockedSession()).resolves.toBe(expiresAt + 4 * 60_000);
+      expect(mockStoredSession).toEqual({ ...unlocked, expiresAt: expiresAt + 4 * 60_000 });
+      // Too late: a touch never opens a wallet that is already due to lock.
+      clock.mockReturnValue(expiresAt + 4 * 60_000);
+      await expect(extendUnlockedSession()).resolves.toBeNull();
+      expect(mockStoredSession!.expiresAt).toBe(expiresAt + 4 * 60_000);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it("stays locked when a lock overtakes the last use", async () => {
+    const controller = createWalletController();
+    await controller.createWallet({ password: "secret123", privateKey: VALID_PRIVATE_KEY });
+    const touched = extendUnlockedSession();
+    await controller.lock();
+    await expect(touched).resolves.toBeNull();
+    expect(mockStoredSession).toBeNull();
+    await expect(extendUnlockedSession()).resolves.toBeNull();
+  });
+
   it("deletes an orphaned unlocked session when wallet state is missing", async () => {
     mockStoredSession = {
       version: 2,
@@ -311,7 +378,7 @@ describe("wallet-controller", () => {
         password: "secret123",
         privateKey: `${"11".repeat(31)}zz`
       })
-    ).rejects.toThrow("private key must be a 32-byte hex seed");
+    ).rejects.toThrow("A private key has 64 characters: 0-9 and a-f.");
   });
 
   it("adds a derived account while unlocked without re-entering the password", async () => {

@@ -24,12 +24,18 @@ import { formatBalance } from "../lib/format";
 import { lightTap, mediumTap } from "../lib/haptics";
 import { updateWalletState } from "../lib/storage";
 import { useDexAvailability } from "../lib/use-dex-availability";
+import type { NetworkStatus } from "../lib/use-network-status";
 import { useWallet } from "../lib/wallet-context";
 import type { HomeTabScreenProps } from "../navigation/types";
 import { GUTTER, RADIUS, themed, useColors } from "../theme";
 
 const NATIVE = "currency";
 const NATIVE_DECIMALS = 8;
+
+const NETWORK_NOTICES: Partial<Record<NetworkStatus, { title: string; note: string }>> = {
+  unreachable: { title: "The network cannot be reached", note: "Balances may be missing or out of date." },
+  mismatch: { title: "This node runs a different chain", note: "Check it before you approve anything." }
+};
 
 interface ActionTileProps {
   icon: IconName;
@@ -63,7 +69,7 @@ function ActionTile({ icon, label, showLabel, onPress, blocked }: ActionTileProp
 }
 
 export function HomeScreen({ navigation }: HomeTabScreenProps<"Home">) {
-  const { state, prefs, refresh, refreshBalances, showToast } = useWallet();
+  const { state, prefs, networkStatus, checkNetwork, refresh, refreshBalances, showToast } = useWallet();
   const colors = useColors();
   const styles = useStyles();
   const dex = useDexAvailability();
@@ -80,7 +86,7 @@ export function HomeScreen({ navigation }: HomeTabScreenProps<"Home">) {
     setRefreshing(true);
     try {
       await refresh();
-      await Promise.all([refreshBalances(), dex.recheck()]);
+      await Promise.all([refreshBalances(), dex.recheck(), checkNetwork()]);
     } finally {
       setRefreshing(false);
     }
@@ -108,6 +114,7 @@ export function HomeScreen({ navigation }: HomeTabScreenProps<"Home">) {
       <ActionTile icon="shield" label="Private" showLabel={showLabel} onPress={() => navigation.navigate("PrivatePayments", { section: "manage" })} />
     </View>
   );
+  const notice = NETWORK_NOTICES[networkStatus];
   const actionsAtBottom = prefs.quickActionsPosition === "bottom";
 
   return (
@@ -124,6 +131,17 @@ export function HomeScreen({ navigation }: HomeTabScreenProps<"Home">) {
       </View>
 
       {!actionsAtBottom && actions}
+
+      {notice && (
+        <Group tone="warningSoft">
+          <Row
+            {...notice}
+            lead={<RowIcon name="alert-triangle" tone="warning" background="bg" />}
+            leads="in"
+            onPress={() => navigation.navigate("Networks")}
+          />
+        </Group>
+      )}
 
       {prefs.phraseUnsaved && (
         <Group tone="sealSoft">

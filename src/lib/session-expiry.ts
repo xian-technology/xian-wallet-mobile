@@ -1,9 +1,30 @@
 import { AppState } from "react-native";
 
-/** Timers can pause in the background. Recheck the same deadline on return. */
-export function observeSessionExpiry(expiresAt: number, expire: () => void): () => void {
-  const check = () => { if (Date.now() >= expiresAt) expire(); };
-  const timer = setTimeout(check, Math.max(0, expiresAt - Date.now()));
+/** When the unlocked wallet locks itself. Not part of the wallet's state: pages must not start over when it moves. */
+export type SessionDeadline = { current: number };
+
+/** Timers can pause in the background, and using the wallet moves the deadline. Check it when due and on return. */
+export function observeSessionExpiry(deadline: SessionDeadline, expire: () => void): () => void {
+  let timer: ReturnType<typeof setTimeout>;
+  const check = () => {
+    clearTimeout(timer);
+    const left = deadline.current - Date.now();
+    if (left <= 0) expire();
+    else timer = setTimeout(check, left);
+  };
+  check();
   const active = AppState.addEventListener("change", value => { if (value === "active") check(); });
   return () => { clearTimeout(timer); active.remove(); };
+}
+
+const USE_INTERVAL_MS = 10_000;
+
+/** Calls `extend` for a touch, but not for each one: a deadline is a write to the phone's keychain. */
+export function onUse(extend: () => void): () => void {
+  let last = -Infinity;
+  return () => {
+    if (Date.now() - last < USE_INTERVAL_MS) return;
+    last = Date.now();
+    extend();
+  };
 }

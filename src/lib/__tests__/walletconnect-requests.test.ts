@@ -318,7 +318,7 @@ describe("WalletConnect request resolution", () => {
       throw new ChainMismatchError("xian-local", "xian-expected");
     });
 
-    await expect(approveWalletConnectRequest(id)).rejects.toThrow("refusing to sign");
+    await expect(approveWalletConnectRequest(id)).rejects.toThrow("Nothing was signed");
 
     expect(mockBroadcast).not.toHaveBeenCalled();
     expect(mockRespondSessionRequest).toHaveBeenCalledWith(
@@ -466,7 +466,7 @@ describe("WalletConnect request resolution", () => {
     expect(mockRespondSessionRequest).toHaveBeenCalledWith({
       topic: "topic",
       response: expect.objectContaining({
-        error: expect.stringContaining("This transaction would fail: AssertionError('Not enough coins to send.')"),
+        error: expect.stringContaining("This transaction would fail: Not enough coins to send."),
       }),
     });
     expect(mockBroadcast).not.toHaveBeenCalled();

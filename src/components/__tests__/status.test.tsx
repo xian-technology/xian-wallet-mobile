@@ -10,30 +10,40 @@ const mockUseWallet = jest.fn();
 jest.mock("../../lib/wallet-context", () => ({ useWallet: () => mockUseWallet() }));
 jest.mock("@react-native-async-storage/async-storage", () => ({ getItem: jest.fn(async () => null) }));
 
-describe("the network badge", () => {
-  const getChainId = jest.fn();
+it.each([
+  ["ready", "online", "Connected.", "success"],
+  ["unreachable", "offline", "Node unreachable.", "warning"],
+  ["mismatch", "wrong chain", "This node runs a different chain.", "warning"]
+])("the network badge says what a new check found (%s)", async (found, spoken, message, tone) => {
   const showToast = jest.fn();
-  beforeEach(() => {
-    jest.clearAllMocks();
-    mockUseWallet.mockReturnValue({
-      state: { activeNetworkName: "Local node" }, rpc: { getChainId }, showToast,
-      refresh: async () => undefined, refreshBalances: async () => undefined
-    });
-  });
-
-  it("says what a new check found, not what the last one did", async () => {
-    getChainId.mockRejectedValueOnce(new Error("refused"));
-    const screen = await render(<NetworkBadge />);
-    await screen.findByLabelText("Local node, offline. Refresh");
-    getChainId.mockResolvedValueOnce("xian-local-1");
-    await fireEvent.press(screen.getByText("Local node"));
-    await waitFor(() => expect(showToast).toHaveBeenLastCalledWith("Connected.", "success"));
-    expect(screen.getByLabelText("Local node, online. Refresh")).toBeTruthy();
-    await screen.unmount();
-  });
+  const context = {
+    state: { activeNetworkName: "Local node" }, networkStatus: "checking", showToast,
+    checkNetwork: async () => { context.networkStatus = found; return found; },
+    refresh: async () => undefined, refreshBalances: async () => undefined
+  };
+  mockUseWallet.mockImplementation(() => context);
+  const screen = await render(<NetworkBadge />);
+  await fireEvent.press(screen.getByLabelText("Local node, checking. Refresh"));
+  await waitFor(() => expect(showToast).toHaveBeenLastCalledWith(message, tone));
+  await screen.rerender(<NetworkBadge />);
+  expect(screen.getByLabelText(`Local node, ${spoken}. Refresh`)).toBeTruthy();
 });
 
 describe("a toast", () => {
+  it.each([["success", 3_000], ["danger", 6_000]] as const)("stays long enough to be read (%s)", async (tone, time) => {
+    jest.useFakeTimers();
+    try {
+      const onDismiss = jest.fn();
+      await render(<Toast message="Transaction failed." detail="A longer reason" tone={tone} onDismiss={onDismiss} />);
+      await act(async () => { await jest.advanceTimersByTimeAsync(time - 100); });
+      expect(onDismiss).not.toHaveBeenCalled();
+      await act(async () => { await jest.advanceTimersByTimeAsync(600); });
+      expect(onDismiss).toHaveBeenCalledTimes(1);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it("leaves by itself, or when pressed, and opens its link", async () => {
     jest.useFakeTimers();
     try {

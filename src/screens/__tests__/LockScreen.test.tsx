@@ -26,9 +26,11 @@ describe("LockScreen", () => {
   const mockUnlockWithBiometrics = jest.fn() as jest.Mock;
   const mockIsBiometricUnlockEnabled = jest.fn() as jest.Mock;
   const mockRemoveWallet = jest.fn() as jest.Mock;
+  const mockLockedByHand = jest.fn(() => false);
 
   beforeEach(() => {
     jest.clearAllMocks();
+    mockLockedByHand.mockReturnValue(false);
     mockGetBiometricStatus.mockImplementation(async () => ({
       available: true,
       enrolled: true,
@@ -46,6 +48,7 @@ describe("LockScreen", () => {
         unlockWithBiometrics: mockUnlockWithBiometrics,
         isBiometricUnlockEnabled: mockIsBiometricUnlockEnabled,
         removeWallet: mockRemoveWallet,
+        lockedByHand: mockLockedByHand,
       },
     });
   });
@@ -60,6 +63,18 @@ describe("LockScreen", () => {
     expect(screen.queryByText("Unlock with Fingerprint")).toBeNull();
     expect(mockUnlock).not.toHaveBeenCalled();
     expect(mockRefresh).toHaveBeenCalled();
+  });
+
+  // Whoever locks the wallet still looks at the phone: a face would open it again at once.
+  it("waits for a tap after a lock by hand", async () => {
+    mockLockedByHand.mockReturnValue(true);
+    const screen = await render(<LockScreen />);
+    const unlock = await screen.findByText("Unlock with Fingerprint");
+    expect(screen.getByText("The wallet is locked.")).toBeTruthy();
+    expect(mockUnlockWithBiometrics).not.toHaveBeenCalled();
+    await fireEvent.press(unlock);
+    await waitFor(() => expect(mockRefresh).toHaveBeenCalled());
+    expect(mockUnlockWithBiometrics).toHaveBeenCalledTimes(1);
   });
 
   it("reveals password unlock after five consecutive fingerprint failures", async () => {

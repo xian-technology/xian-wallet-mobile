@@ -176,7 +176,7 @@ export async function decryptWalletBackup(
       ciphertext
     );
   } catch {
-    throw new Error("invalid password");
+    throw new Error("That password is not right.");
   }
   try {
     const payload = assertPlainWalletBackup(JSON.parse(DECODER.decode(plaintext), (_key, value) => value && typeof value === "object" && Object.keys(value).length === 1 && typeof value.__big_int__ === "string" ? BigInt(value.__big_int__) : value));

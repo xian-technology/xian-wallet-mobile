@@ -1,7 +1,7 @@
 /** The RPC serves another chain than the active network was configured for. */
 export class ChainMismatchError extends Error {
   constructor(served: string, configured: string) {
-    super(`the network RPC serves chain ${served}, not the configured ${configured}; refusing to sign`);
+    super(`This node runs chain ${served}, but the network is set to ${configured}. Nothing was signed.`);
     this.name = "ChainMismatchError";
   }
 }
@@ -41,10 +41,10 @@ export function assertRpcTransportAllowed(
   try {
     parsed = new URL(rpcUrl);
   } catch {
-    throw new TypeError("network RPC URL must be a valid URL");
+    throw new TypeError("Enter the full address of a node, like http://127.0.0.1:26657.");
   }
   if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-    throw new TypeError("network RPC URL must use HTTP or HTTPS");
+    throw new TypeError("The node address must start with http:// or https://.");
   }
   if (
     parsed.protocol === "http:" &&

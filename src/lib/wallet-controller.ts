@@ -38,6 +38,8 @@ import { WALLET_KDF_ITERATIONS, assertWalletKdfIterations } from "./wallet-kdf";
 const ENCODER = new TextEncoder();
 export const WALLET_STATE_KDF_ITERATIONS = WALLET_KDF_ITERATIONS;
 
+const INVALID_PRIVATE_KEY = "A private key has 64 characters: 0-9 and a-f.";
+const INVALID_PHRASE = "This is not a recovery phrase. Check every word and their order.";
 const WALLET_STATE_KDF_ALGORITHM = "PBKDF2-SHA256";
 const WALLET_STATE_KDF_VERSION = 1;
 const WALLET_STATE_KDF_SALT_BYTES = 16;
@@ -74,7 +76,7 @@ function normalizePrivateKeyInput(value?: string): string | undefined {
   }
   const normalized = value.trim().replace(/^0x/i, "").toLowerCase();
   if (!isValidEd25519Key(normalized)) {
-    throw new Error("private key must be a 32-byte hex seed");
+    throw new Error(INVALID_PRIVATE_KEY);
   }
   return normalized;
 }
@@ -186,7 +188,7 @@ async function derivePrivateKeyFromMnemonic(
   }
   const normalized = normalizeMnemonic(mnemonic);
   if (!normalized) {
-    throw new Error("invalid BIP39 mnemonic");
+    throw new Error(INVALID_PHRASE);
   }
 
   await letScreenPaint();
@@ -211,7 +213,7 @@ async function encryptPrivateKeyWithSessionKey(
 ): Promise<string> {
   const normalized = normalizePrivateKeyInput(privateKey);
   if (!normalized) {
-    throw new Error("private key must be a 32-byte hex seed");
+    throw new Error(INVALID_PRIVATE_KEY);
   }
   return encryptWithKey(normalized, sessionKeyBytes(sessionKey));
 }
@@ -235,7 +237,7 @@ async function encryptMnemonicWithSessionKey(
 ): Promise<string> {
   const normalized = normalizeMnemonic(mnemonic);
   if (!normalized) {
-    throw new Error("invalid BIP39 mnemonic");
+    throw new Error(INVALID_PHRASE);
   }
   return encryptWithKey(normalized, sessionKeyBytes(sessionKey));
 }
@@ -410,12 +412,25 @@ export async function loadUnlockedWalletMaterial(): Promise<UnlockedWalletMateri
   }
 }
 
+/** Counts the auto-lock time from now on. Null when the wallet is locked, or is being locked. */
+export async function extendUnlockedSession(): Promise<number | null> {
+  const generation = sessionGeneration;
+  return sessionOperations.run(async () => {
+    const session = await store.loadUnlockedSession();
+    if (generation !== sessionGeneration || !sessionIsLive(session)) return null;
+    const expiresAt = Date.now() + SESSION_TIMEOUT_MS;
+    await store.saveUnlockedSession({ ...session, expiresAt });
+    return expiresAt;
+  });
+}
+
 export function createWalletController() {
   let accountDraft: { context: string; draft: MasterAccountTransitionDraft; operation: AccountOperation; authority?: string | AccountBackup } | null = null;
   let accountBusy = false;
   let unlockedPrivateKey: string | null = null;
   let unlockedMnemonic: string | null = null;
   let unlockedSessionKey: string | null = null;
+  let handLocked = false;
 
   async function persistSession(publicKey: string): Promise<void> {
     if (!unlockedPrivateKey || !unlockedSessionKey) {
@@ -440,6 +455,7 @@ export function createWalletController() {
         await store.clearUnlockedSession();
         throw new Error("wallet locked or changed during session save");
       }
+      handLocked = false;
     });
   }
 
@@ -588,7 +604,6 @@ export function createWalletController() {
           const next = { ...latest, accounts, publicKey: account.publicKey, encryptedPrivateKey: account.encryptedPrivateKey, activeAccountIndex: account.index };
           if (generation !== sessionGeneration || accountContext(latest) !== accountContext(state)) throw new Error("wallet locked or changed during account activation");
           await store.saveState(next);
-          await store.clearBiometricSessionKey();
           await unlockWithSessionKeyForState(next, material.sessionKey, generation);
           return { sender: backup.sender, status: "active" };
         }
@@ -634,7 +649,7 @@ export function createWalletController() {
       } else if (opts.mnemonic) {
         mnemonic = normalizeMnemonic(opts.mnemonic) ?? undefined;
         if (!mnemonic) {
-          throw new Error("invalid BIP39 mnemonic");
+          throw new Error(INVALID_PHRASE);
         }
         privateKey = await derivePrivateKeyFromMnemonic(mnemonic);
       } else {
@@ -754,7 +769,8 @@ export function createWalletController() {
         throw new Error("no wallet configured");
       }
       const biometricSession = await store.loadBiometricSessionKey();
-      if (!biometricSession || biometricSession.publicKey !== state.publicKey) {
+      // It opens every account of the wallet. The key of another wallet fails to decrypt this one.
+      if (!biometricSession) {
         throw new Error("biometric unlock is not enabled");
       }
       decodeWalletEncryptionSalt(state.walletEncryption);
@@ -785,8 +801,12 @@ export function createWalletController() {
     },
 
     async lock(): Promise<void> {
+      handLocked = true;
       await clearSession();
     },
+
+    /** Locked by the person rather than by time: only they open it again. */
+    lockedByHand: (): boolean => handLocked,
 
     async isUnlocked(): Promise<boolean> {
       return restoreSession();
@@ -830,6 +850,7 @@ export function createWalletController() {
     },
 
     async switchAccount(index: number): Promise<void> {
+      await restoreSession();
       const state = await store.loadState();
       if (!state?.accounts) {
         throw new Error("no accounts");
@@ -969,7 +990,7 @@ export function createWalletController() {
       if (decryptedBackup.type === "mnemonic" && decryptedBackup.mnemonic) {
         mnemonic = normalizeMnemonic(decryptedBackup.mnemonic) ?? undefined;
         if (!mnemonic) {
-          throw new Error("invalid BIP39 mnemonic");
+          throw new Error(INVALID_PHRASE);
         }
         primaryKey = await derivePrivateKeyFromMnemonic(mnemonic, 0);
       } else if (decryptedBackup.privateKey) {

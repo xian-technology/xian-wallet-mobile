@@ -26,8 +26,8 @@ describe("network security", () => {
 });
 
 it.each(["file:///tmp/rpc", "ftp://node.example", "ws://localhost:26657", "javascript:alert(1)", "data:application/json,{}"])("rejects unsupported RPC protocol %s even with HTTP opt-in", rpcUrl => {
-  expect(() => assertRpcTransportAllowed(rpcUrl, true)).toThrow(/HTTP or HTTPS/);
-  expect(() => assertRpcTransportAllowed(rpcUrl, false)).toThrow(/HTTP or HTTPS/);
+  expect(() => assertRpcTransportAllowed(rpcUrl, true)).toThrow(/must start with http:\/\/ or https:\/\//);
+  expect(() => assertRpcTransportAllowed(rpcUrl, false)).toThrow(/must start with http:\/\/ or https:\/\//);
 });
 it("accepts HTTPS endpoints", () => {
   expect(() => assertRpcTransportAllowed("https://node.example", false)).not.toThrow();

@@ -249,6 +249,6 @@ describe("local activity fallback", () => {
       })
     };
 
-    expect(classifyTx(indexedTx)).toMatchObject({ category: "buy", label: "Buy" });
+    expect(classifyTx(indexedTx)).toMatchObject({ category: "swap", label: "Swap" });
   });
 });
