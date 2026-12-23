@@ -27,7 +27,7 @@ export function RemoveWalletScreen({ navigation }: RootStackScreenProps<"RemoveW
         </>
       }
     >
-      <Banner tone="danger">{`This deletes the wallet and all its accounts from this device. Only your ${way} or a backup file brings them back.`}</Banner>
+      <Banner tone="danger">{`This deletes the wallet and all its accounts from this device. A backup file brings them back. Your ${way} does too, except for hybrid accounts and private XIAN.`}</Banner>
       {prefs.phraseUnsaved && (
         <Banner
           tone="warning"

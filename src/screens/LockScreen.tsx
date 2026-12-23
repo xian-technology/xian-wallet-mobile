@@ -190,7 +190,7 @@ export function LockScreen() {
       <ConfirmDialog
         visible={confirmRemove}
         title="Start over?"
-        message="Nobody can reset your password. You can remove this wallet and import it again with your recovery phrase, private key or backup file. Without one of them the funds are lost."
+        message="Nobody can reset your password. You can remove this wallet and import it again with your recovery phrase, private key or backup file. Without one of them the funds are lost. Hybrid accounts and private XIAN come back only from a backup file."
         confirmTitle="Remove"
         loading={removing}
         onCancel={() => setConfirmRemove(false)}

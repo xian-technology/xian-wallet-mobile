@@ -325,6 +325,8 @@ it("changes the look at once", async () => {
 it("reminds of an unsaved phrase before the wallet is removed", async () => {
   wallet({}, { phraseUnsaved: true });
   const screen = await render(<RemoveWalletScreen navigation={nav} route={route()} />);
+  // The phrase knows neither: importing it alone left both behind.
+  expect(screen.getByText(/except for hybrid accounts and private XIAN/)).toBeTruthy();
   await fireEvent.press(screen.getByText("Save it now"));
   expect(navigation.replace).toHaveBeenCalledWith("RecoveryPhrase");
   expect(controller.removeWallet).not.toHaveBeenCalled();
