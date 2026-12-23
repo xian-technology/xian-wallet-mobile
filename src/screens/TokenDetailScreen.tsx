@@ -11,7 +11,7 @@ import { Screen } from "../components/Screen";
 import { TokenAvatar } from "../components/TokenAvatar";
 import { Txt } from "../components/Txt";
 import { assetSymbol, isAssetUnavailableOnActiveNetwork, removeAssetNetworkState, unavailableAssetLabel } from "../lib/assets";
-import { formatBalance } from "../lib/format";
+import { DEFAULT_DECIMALS, formatBalance } from "../lib/format";
 import { lightTap } from "../lib/haptics";
 import { updateWalletState } from "../lib/storage";
 import { useTask } from "../lib/use-task";
@@ -34,7 +34,7 @@ export function TokenDetailScreen({ route, navigation }: RootStackScreenProps<"T
   const symbol = assetSymbol(asset);
   const native = contract === "currency";
   const missing = isAssetUnavailableOnActiveNetwork(state, asset);
-  const decimals = asset.decimals ?? 0;
+  const decimals = asset.decimals ?? DEFAULT_DECIMALS;
 
   const setDecimals = async (value: number) => {
     lightTap();

@@ -144,6 +144,15 @@ describe("the asset list", () => {
 });
 
 describe("one asset", () => {
+  it("counts from the decimals the balance is written with when the token names none", async () => {
+    wallet({ watchedAssets: [xian, { ...rose, decimals: undefined }], assetBalances: { con_rose: "254.4092803159" } });
+    const screen = await render(<TokenDetailScreen navigation={navigation} route={route} />);
+    expect(screen.getByText("8")).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText("Fewer decimals"));
+    await waitFor(() => expect(mockUpdateWalletState).toHaveBeenCalled());
+    expect(savedState().watchedAssets[1].decimals).toBe(7);
+  });
+
   it("changes how many decimals are shown", async () => {
     const screen = await render(<TokenDetailScreen navigation={navigation} route={route} />);
     await fireEvent.press(screen.getByLabelText("More decimals"));

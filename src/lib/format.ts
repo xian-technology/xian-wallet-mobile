@@ -50,6 +50,9 @@ export function formatNumber(
   return typeof value === "bigint" ? value.toLocaleString("en-US") : value.toLocaleString("en-US", options);
 }
 
+/** How many decimals a balance is written with when its asset does not say. */
+export const DEFAULT_DECIMALS = 8;
+
 /** A balance as written, cut to its decimals and never rounded up; the same as in the browser wallet. */
 export function formatBalance(
   raw: string | null | undefined,
@@ -68,7 +71,7 @@ export function formatBalance(
   const decimalPlaces =
     typeof decimals === "number" && Number.isInteger(decimals)
       ? Math.min(Math.max(decimals, 0), 18)
-      : 8;
+      : DEFAULT_DECIMALS;
   const fraction =
     decimalPlaces > 0
       ? parts.fraction.slice(0, decimalPlaces).replace(/0+$/, "")
