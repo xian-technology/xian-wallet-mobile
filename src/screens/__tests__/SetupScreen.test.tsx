@@ -46,8 +46,8 @@ describe("SetupScreen", () => {
     mockCreateWallet.mockImplementation(async () => ({ mnemonic }));
     const screen = await render(<SetupScreen />);
     await fireEvent.press(screen.getByText("Create wallet"));
-    await fireEvent.changeText(screen.getByLabelText("Password"), "secret123");
-    await fireEvent.changeText(screen.getByLabelText("Repeat it"), "secret123");
+    await fireEvent.changeText(screen.getByLabelText("Password"), "secret password");
+    await fireEvent.changeText(screen.getByLabelText("Repeat it"), "secret password");
     await fireEvent.press(screen.getAllByText("Create wallet").at(-1)!);
     await screen.findByText("Save your recovery phrase");
     return screen;
@@ -85,8 +85,8 @@ describe("SetupScreen", () => {
     mockCreateWallet.mockImplementation(async () => ({ mnemonic }));
     const screen = await openImport("Recovery phrase");
     await fireEvent.changeText(screen.getByLabelText("Recovery phrase"), ` ${mnemonic} `);
-    await fireEvent.changeText(screen.getByLabelText("Password"), "secret123");
-    await fireEvent.changeText(screen.getByLabelText("Repeat it"), "secret123");
+    await fireEvent.changeText(screen.getByLabelText("Password"), "secret password");
+    await fireEvent.changeText(screen.getByLabelText("Repeat it"), "secret password");
     await fireEvent.press(screen.getByText("Import recovery phrase"));
     await waitFor(() => expect(mockRefresh).toHaveBeenCalled());
     expect(mockCreateWallet).toHaveBeenCalledWith(expect.objectContaining({ mnemonic }));
@@ -96,8 +96,8 @@ describe("SetupScreen", () => {
 
   it.each([
     ["", "", "Choose a password."],
-    ["12345", "12345", "Use at least 6 characters for the password."],
-    ["secret123", "secret124", "The passwords do not match."],
+    ["12345678901", "12345678901", "Use at least 12 characters for the password."],
+    ["secret password", "secret passwort", "The passwords do not match."],
   ])("refuses the password %j repeated as %j", async (password, repeated, problem) => {
     const screen = await render(<SetupScreen />);
     await fireEvent.press(screen.getByText("Create wallet"));
@@ -106,6 +106,40 @@ describe("SetupScreen", () => {
     await fireEvent.press(screen.getAllByText("Create wallet").at(-1)!);
     expect(await screen.findByText(problem)).toBeTruthy();
     expect(mockCreateWallet).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["Recovery phrase", "Import recovery phrase"],
+    ["Private key", "Import private key"],
+  ])("asks for 12 characters when importing a %s, too", async (secret, action) => {
+    mockCreateWallet.mockImplementation(async () => ({}));
+    const screen = await openImport(secret);
+    await fireEvent.changeText(screen.getByLabelText(secret), "something");
+    const type = async (password: string) => {
+      await fireEvent.changeText(screen.getByLabelText("Password"), password);
+      await fireEvent.changeText(screen.getByLabelText("Repeat it"), password);
+      await fireEvent.press(screen.getByText(action));
+    };
+    await type("12345678901");
+    expect(await screen.findByText("Use at least 12 characters for the password.")).toBeTruthy();
+    expect(mockCreateWallet).not.toHaveBeenCalled();
+    await type("123456789012");
+    await waitFor(() => expect(mockCreateWallet).toHaveBeenCalledTimes(1));
+  });
+
+  it("restores a backup that has an older, shorter password", async () => {
+    mockImportWalletBackup.mockImplementation(async () => undefined);
+    const backup = {
+      version: 2,
+      kind: "xian-wallet-backup",
+      encryption: { algorithm: "AES-256-GCM", kdf: "PBKDF2-SHA256", iterations: 600_000, salt: "salt", iv: "iv" },
+      ciphertext: "ciphertext",
+    };
+    const screen = await openImport("Backup file");
+    await fireEvent.changeText(screen.getByLabelText("Backup password"), "secret");
+    await fireEvent.changeText(screen.getByLabelText("Or paste its contents"), JSON.stringify(backup));
+    await fireEvent.press(screen.getByText("Import backup"));
+    await waitFor(() => expect(mockImportWalletBackup).toHaveBeenCalledWith(backup, "secret"));
   });
 
   it.each(["Recovery phrase", "Private key"])("keeps the typed %s from the keyboard's suggestions and autofill", async (secret) => {
@@ -128,13 +162,13 @@ describe("SetupScreen", () => {
 
     const screen = await openImport("Private key");
     await fireEvent.changeText(screen.getByLabelText("Private key"), "11".repeat(32));
-    await fireEvent.changeText(screen.getByLabelText("Password"), "secret123");
-    await fireEvent.changeText(screen.getByLabelText("Repeat it"), "secret123");
+    await fireEvent.changeText(screen.getByLabelText("Password"), "secret password");
+    await fireEvent.changeText(screen.getByLabelText("Repeat it"), "secret password");
     await fireEvent.press(screen.getByText("Import private key"));
 
     await waitFor(() =>
       expect(mockCreateWallet).toHaveBeenCalledWith({
-        password: "secret123",
+        password: "secret password",
         privateKey: "11".repeat(32),
         networkName: "Local node",
         chainId: undefined,

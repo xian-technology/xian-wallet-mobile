@@ -44,7 +44,8 @@ const FORMS: Record<Form, { title: string; lead: string; submit: string }> = {
   }
 };
 
-const MIN_PASSWORD_LENGTH = 6;
+/** Applies to new wallets; restored backups keep their password. */
+const MIN_PASSWORD_LENGTH = 12;
 
 const LOCAL_NETWORK: NetworkDraft = {
   name: "Local node",
@@ -250,7 +251,13 @@ function SetupForm({ form, onBack, onPhrase }: { form: Form; onBack: () => void;
           />
         </>
       )}
-      <Input label={isBackup ? "Backup password" : "Password"} secureTextEntry value={password} onChangeText={setPassword} />
+      <Input
+        label={isBackup ? "Backup password" : "Password"}
+        placeholder={isBackup ? undefined : `At least ${MIN_PASSWORD_LENGTH} characters`}
+        secureTextEntry
+        value={password}
+        onChangeText={setPassword}
+      />
       {!isBackup && (
         <>
           <Input label="Repeat it" secureTextEntry value={repeated} onChangeText={setRepeated} />
