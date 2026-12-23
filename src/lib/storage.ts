@@ -17,6 +17,7 @@ const BIOMETRIC_SESSION_KEY = "xian_biometric_session_key";
 const BIOMETRIC_ENABLED_KEY = "xian_biometric_enabled";
 const CONTACTS_KEY = "xian_contacts";
 const DEX_AVAILABILITY_KEY = "xian_dex_availability";
+const REMEMBERED_NAMES_KEY = "xian_remembered_names";
 
 async function getSecureStoreItem(
   key: string,
@@ -387,6 +388,26 @@ export async function clearBiometricSessionKey(): Promise<void> {
     biometricSecureStoreOptions()
   );
   await AsyncStorage.removeItem(BIOMETRIC_ENABLED_KEY);
+}
+
+async function loadNameBook(): Promise<Record<string, unknown>> {
+  try {
+    const book: unknown = JSON.parse((await AsyncStorage.getItem(REMEMBERED_NAMES_KEY)) ?? "{}");
+    return book && typeof book === "object" ? { ...book } : {};
+  } catch {
+    return {};
+  }
+}
+
+/** The names an account registered here: a node without an index cannot list them. */
+export async function loadRememberedNames(accountKey: string): Promise<string[]> {
+  const names = (await loadNameBook())[accountKey];
+  return Array.isArray(names) ? names.filter((name) => typeof name === "string") : [];
+}
+
+export async function rememberName(accountKey: string, name: string): Promise<void> {
+  const others = (await loadRememberedNames(accountKey)).filter((other) => other !== name);
+  await AsyncStorage.setItem(REMEMBERED_NAMES_KEY, JSON.stringify({ ...(await loadNameBook()), [accountKey]: [...others, name] }));
 }
 
 // Contacts

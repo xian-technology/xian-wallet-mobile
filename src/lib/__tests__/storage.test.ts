@@ -64,6 +64,8 @@ import {
   type StoredWalletState,
   clearUnlockedSession,
   loadDexAvailability,
+  loadRememberedNames,
+  rememberName,
   loadBiometricSessionKey,
   loadUnlockedSession,
   removeTrustedDappPolicy,
@@ -323,6 +325,26 @@ describe("secure storage adapter", () => {
       contract: "con_dex",
       checkedAt: "2026-06-05T12:00:00.000Z",
     });
+  });
+});
+
+describe("remembered names", () => {
+  it("keeps each name once per account and network", async () => {
+    let saved: string | null = null;
+    (mockAsyncStorage.getItem as jest.Mock).mockImplementation(async () => saved);
+    (mockAsyncStorage.setItem as jest.Mock).mockImplementation(async (...args: unknown[]) => { saved = String(args[1]); });
+    await expect(loadRememberedNames("local|alice")).resolves.toEqual([]);
+    await rememberName("local|alice", "alice");
+    await rememberName("local|alice", "wonder");
+    await rememberName("local|alice", "alice");
+    await rememberName("local|bob", "bob");
+    await expect(loadRememberedNames("local|alice")).resolves.toEqual(["wonder", "alice"]);
+    await expect(loadRememberedNames("local|bob")).resolves.toEqual(["bob"]);
+
+    for (const broken of ["{", "7", "null", JSON.stringify({ "local|alice": "alice" })]) {
+      saved = broken;
+      await expect(loadRememberedNames("local|alice")).resolves.toEqual([]);
+    }
   });
 });
 

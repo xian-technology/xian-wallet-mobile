@@ -12,6 +12,7 @@ import {
   chiToSupply as chiForEstimate,
   fixedValueText,
   lookupAccount,
+  type NameOwnerClient,
   type NamedAccount,
   type SimulateRequest,
   type TransactionReceipt,
@@ -342,6 +343,12 @@ export class XianRpcClient {
   ): Promise<unknown> {
     this.assertTransportAllowed();
     return this.client.getState(contract, variable, keys);
+  }
+
+  /** For the SDK's questions about names. */
+  nameClient(): NameOwnerClient {
+    this.assertTransportAllowed();
+    return this.client;
   }
 
   /** Who a name or an account is; null for a name nobody has. */
