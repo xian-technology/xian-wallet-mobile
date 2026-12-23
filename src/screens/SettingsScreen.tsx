@@ -64,7 +64,7 @@ function BiometricRow() {
 }
 
 export function SettingsScreen({ navigation }: HomeTabScreenProps<"Settings">) {
-  const { state, controller, refresh, prefs } = useWallet();
+  const { state, controller, refresh, prefs, accountProfile } = useWallet();
   const { busy, run } = useTask();
   const explorer = state.dashboardUrl?.replace(/\/+$/, "");
   const count = (items: unknown[]) => (items.length > 0 ? String(items.length) : undefined);
@@ -79,6 +79,7 @@ export function SettingsScreen({ navigation }: HomeTabScreenProps<"Settings">) {
     <Screen>
       <Group title="Wallet">
         <Row title="Accounts" icon="users" value={count(state.accounts)} leads="in" onPress={() => navigation.navigate("Accounts")} />
+        <Row title="Names" icon="tag" value={accountProfile?.name ?? undefined} leads="in" onPress={() => navigation.navigate("Names")} />
         <Row title="Contacts" icon="book" value={count(state.contacts)} leads="in" onPress={() => navigation.navigate("Contacts")} />
         <Row title="Private XIAN" icon="shield" leads="in" onPress={() => navigation.navigate("PrivatePayments", { section: "manage" })} />
       </Group>

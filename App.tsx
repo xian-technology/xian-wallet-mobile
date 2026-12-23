@@ -32,6 +32,7 @@ import { AccountsScreen } from "./src/screens/settings/AccountsScreen";
 import { AppearanceScreen } from "./src/screens/settings/AppearanceScreen";
 import { BackupScreen } from "./src/screens/settings/BackupScreen";
 import { ContactsScreen } from "./src/screens/settings/ContactsScreen";
+import { NamesScreen } from "./src/screens/names/NamesScreen";
 import { HybridKeysScreen } from "./src/screens/settings/HybridKeysScreen";
 import { NetworkFormScreen, NetworksScreen } from "./src/screens/settings/NetworksScreen";
 import { RemoveWalletScreen } from "./src/screens/settings/RemoveWalletScreen";
@@ -122,6 +123,7 @@ function AppNavigator() {
       <Stack.Screen name="ManageAssets" component={ManageAssetsScreen} options={{ title: "Manage assets" }} />
       <Stack.Screen name="AdvancedTx" component={AdvancedTxScreen} options={{ title: "Contract call" }} />
       <Stack.Screen name="Accounts" component={AccountsScreen} />
+      <Stack.Screen name="Names" component={NamesScreen} />
       <Stack.Screen name="Contacts" component={ContactsScreen} />
       <Stack.Screen name="RecoveryPhrase" component={RecoveryPhraseScreen} options={{ title: "Recovery phrase" }} />
       <Stack.Screen name="PrivateKey" component={PrivateKeyScreen} options={{ title: "Private key" }} />

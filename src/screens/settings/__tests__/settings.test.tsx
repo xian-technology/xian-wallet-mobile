@@ -74,7 +74,7 @@ beforeEach(() => {
 
 describe("the settings root", () => {
   it.each([
-    ["Accounts", "Accounts"], ["Contacts", "Contacts"], ["Recovery phrase", "RecoveryPhrase"], ["Private key", "PrivateKey"],
+    ["Accounts", "Accounts"], ["Names", "Names"], ["Contacts", "Contacts"], ["Recovery phrase", "RecoveryPhrase"], ["Private key", "PrivateKey"],
     ["Encrypted backup", "Backup"], ["Hybrid account keys", "HybridKeys"], ["Networks", "Networks"], ["Appearance", "Appearance"],
     ["Remove wallet", "RemoveWallet"]
   ])("leads from %s to its own page", async (row, page) => {

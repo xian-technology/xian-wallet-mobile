@@ -16,7 +16,7 @@ import type { RootStackScreenProps } from "../navigation/types";
 import { INK, PAPER, themed, useColors } from "../theme";
 
 export function ReceiveScreen({ navigation }: RootStackScreenProps<"Receive">) {
-  const { state, showToast, controller } = useWallet();
+  const { state, accountProfile, showToast, controller } = useWallet();
   const colors = useColors();
   const styles = useStyles();
   const [checked, setChecked] = useState<{ key: string; address?: string; error?: string }>();
@@ -51,8 +51,17 @@ export function ReceiveScreen({ navigation }: RootStackScreenProps<"Receive">) {
     showToast("Address copied.", "success");
   };
 
-  const privately = state.unlocked && (
+  const more = (byName: boolean) => state.unlocked && (
     <Group>
+      {byName && (
+        <Row
+          title={accountProfile?.name ?? "Get paid by name"}
+          note={accountProfile?.name ? "Others can pay you by this name" : "Instead of by your address"}
+          icon="tag"
+          leads="in"
+          onPress={() => navigation.navigate("Names")}
+        />
+      )}
       <Row
         title="Receive privately"
         note="With an invoice you use once"
@@ -79,7 +88,7 @@ export function ReceiveScreen({ navigation }: RootStackScreenProps<"Receive">) {
             </Empty>
           )}
         </View>
-        {privately}
+        {more(false)}
       </Screen>
     );
   }
@@ -93,7 +102,7 @@ export function ReceiveScreen({ navigation }: RootStackScreenProps<"Receive">) {
         <Txt kind="heading">Your Xian address</Txt>
         <AddressBlock address={address} onPress={() => void handleCopy()} />
       </Enter>
-      {privately}
+      {more(true)}
     </Screen>
   );
 }

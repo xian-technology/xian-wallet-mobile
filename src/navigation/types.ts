@@ -22,6 +22,7 @@ export type RootStackParamList = {
   TokenDetail: { contract: string };
   ManageAssets: undefined;
   Accounts: undefined;
+  Names: undefined;
   Contacts: undefined;
   RecoveryPhrase: undefined;
   PrivateKey: undefined;
