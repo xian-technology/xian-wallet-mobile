@@ -11,6 +11,8 @@ import { loadUnlockedWalletMaterial, mobileAccountVault, privateSessionGeneratio
 import {
   chiToSupply as chiForEstimate,
   fixedValueText,
+  lookupAccount,
+  type NamedAccount,
   type SimulateRequest,
   type TransactionReceipt,
   type TransactionSubmission,
@@ -340,6 +342,12 @@ export class XianRpcClient {
   ): Promise<unknown> {
     this.assertTransportAllowed();
     return this.client.getState(contract, variable, keys);
+  }
+
+  /** Who a name or an account is; null for a name nobody has. */
+  async lookupAccount(text: string): Promise<NamedAccount | null> {
+    this.assertTransportAllowed();
+    return lookupAccount(this.client, text);
   }
 
   async call(request: SimulateRequest): Promise<unknown> {

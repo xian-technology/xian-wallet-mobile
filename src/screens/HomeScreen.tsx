@@ -69,7 +69,7 @@ function ActionTile({ icon, label, showLabel, onPress, blocked }: ActionTileProp
 }
 
 export function HomeScreen({ navigation }: HomeTabScreenProps<"Home">) {
-  const { state, prefs, networkStatus, checkNetwork, refresh, refreshBalances, showToast } = useWallet();
+  const { state, prefs, networkStatus, accountProfile, checkNetwork, refresh, refreshBalances, showToast } = useWallet();
   const colors = useColors();
   const styles = useStyles();
   const dex = useDexAvailability();
@@ -127,7 +127,7 @@ export function HomeScreen({ navigation }: HomeTabScreenProps<"Home">) {
         <Enter key={`${state.publicKey}:${balance}`} style={styles.balance}>
           <Amount kind="hero" value={state.balancesLoading && balance == null ? "…" : formatBalance(balance, native?.decimals ?? NATIVE_DECIMALS)} unit="XIAN" />
         </Enter>
-        <AddressChip address={state.publicKey ?? ""} onPress={() => navigation.navigate("Receive")} />
+        <AddressChip address={state.publicKey ?? ""} profile={accountProfile} onPress={() => navigation.navigate("Receive")} />
       </View>
 
       {!actionsAtBottom && actions}

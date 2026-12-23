@@ -6,6 +6,7 @@ import React, {
   useRef,
   useState,
 } from "react";
+import type { NamedAccount } from "@xian-tech/client";
 
 import { View } from "react-native";
 
@@ -33,6 +34,7 @@ import { updateAssetNetworkState } from "./assets";
 import { loadMissingAssetIcons } from "./asset-icons";
 import { rpcClientForState } from "./network-client";
 import { toastTime } from "./toast-time";
+import { useAccountProfile } from "./use-account-profile";
 import { useNetworkStatus, type NetworkStatus } from "./use-network-status";
 
 export type { StoredWalletState, Contact };
@@ -98,6 +100,8 @@ export interface WalletContextValue {
   sessionDeadline: SessionDeadline;
   networkStatus: NetworkStatus;
   checkNetwork: () => Promise<NetworkStatus>;
+  /** The account in use, by its name on the network. */
+  accountProfile: NamedAccount | null;
   refresh: () => Promise<void>;
   refreshBalances: () => Promise<void>;
   setContacts: (contacts: Contact[]) => Promise<void>;
@@ -275,7 +279,9 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     }, () => undefined); // The time then simply runs on.
   }));
 
-  const { networkStatus, checkNetwork } = useNetworkStatus(rpcRef.current, state.unlocked && state.hasWallet && !state.loading);
+  const open = state.unlocked && state.hasWallet && !state.loading;
+  const { networkStatus, checkNetwork } = useNetworkStatus(rpcRef.current, open);
+  const accountProfile = useAccountProfile(rpcRef.current, state.publicKey, state.activeNetworkId, open, state.assetBalances);
 
   // Auto-fetch balances when unlocked
   useEffect(() => {
@@ -291,6 +297,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
         sessionDeadline,
         networkStatus,
         checkNetwork,
+        accountProfile,
         refresh,
         refreshBalances,
         setContacts: setContactsFn,

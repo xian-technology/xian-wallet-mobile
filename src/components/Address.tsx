@@ -1,5 +1,6 @@
 import React from "react";
 import { Pressable, View } from "react-native";
+import type { NamedAccount } from "@xian-tech/client";
 import { themed, useColors } from "../theme";
 import { Icon } from "./Icon";
 import { AccountSeal } from "./Seal";
@@ -21,13 +22,14 @@ export function AddressBlock({ address, onPress }: { address: string; onPress: (
   );
 }
 
-/** An account in one line: its seal and the ends of its address. */
-export function AddressChip({ address, onPress }: { address: string; onPress?: () => void }) {
+/** An account in one line: its picture, its name if it has one, and the ends of its address. */
+export function AddressChip({ address, profile, onPress }: { address: string; profile?: NamedAccount | null; onPress?: () => void }) {
   const styles = useStyles();
   const { muted } = useColors();
   return (
     <Pressable accessibilityRole={onPress ? "button" : undefined} accessibilityLabel={onPress && "Show my address"} disabled={!onPress} onPress={onPress} style={styles.chip}>
-      <AccountSeal address={address} size={22} />
+      <AccountSeal address={address} image={profile?.image} size={22} />
+      {profile?.name && <Txt kind="label" numberOfLines={1} style={styles.name}>{profile.name}</Txt>}
       <Txt kind="mono" tone="ink2">{shortAddress(address)}</Txt>
       {onPress && <Icon name="maximize" size={13} color={muted} />}
     </Pressable>
@@ -37,7 +39,9 @@ export function AddressChip({ address, onPress }: { address: string; onPress?: (
 const useStyles = themed((colors) => ({
   block: { flexDirection: "row", flexWrap: "wrap", justifyContent: "center", width: 232 },
   group: { width: 58, textAlign: "center", fontSize: 15, lineHeight: 26, letterSpacing: 0.4 },
+  name: { flexShrink: 1 },
   chip: {
+    maxWidth: "100%",
     flexDirection: "row",
     alignItems: "center",
     gap: 8,

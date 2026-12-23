@@ -23,7 +23,7 @@ jest.mock("../preferences", () => ({ DEFAULT_PREFERENCES: {}, loadPreferences: a
 
 let mockWallet: unknown = null;
 /** Each node's answers, given when the test says so. */
-const mockNodes: Record<string, { getMultipleBalanceResults: jest.Mock; signingChainId: jest.Mock }> = {};
+const mockNodes: Record<string, { getMultipleBalanceResults: jest.Mock; signingChainId: jest.Mock; lookupAccount: jest.Mock }> = {};
 
 const seen: unknown[] = [];
 let wallet: ReturnType<typeof useWallet>;
@@ -75,6 +75,7 @@ describe("what belongs to one network and account", () => {
     const answers: Array<(balance: string | null) => void> = [];
     mockNodes[name] = {
       signingChainId: jest.fn(async () => "xian-1"),
+      lookupAccount: jest.fn(async () => null),
       getMultipleBalanceResults: jest.fn(() => new Promise((resolve) => {
         answers.push((balance) => resolve([{ contract: "currency", balance, status: balance ? "available" : "unknown" }]));
       }))

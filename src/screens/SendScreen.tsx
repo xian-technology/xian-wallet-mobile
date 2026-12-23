@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { Keyboard, Pressable, View } from "react-native";
-import { normalizeXianRecipient } from "@xian-tech/client";
+import { normalizeXianRecipient, xianName, type NamedAccount } from "@xian-tech/client";
 import { shortAddress } from "../components/Address";
 import { AppDialog } from "../components/AppDialog";
 import { Banner, Empty, Statement } from "../components/Banner";
@@ -41,6 +41,7 @@ import { fonts, themed, useColors } from "../theme";
 
 interface ReviewedTransfer {
   call: { contract: string; function: "transfer"; kwargs: { to: string; amount: RuntimeNumeric } };
+  recipient: NamedAccount;
   tokenSymbol: string;
   estimate: ChiEstimate;
   chiRate: number | null;
@@ -78,17 +79,26 @@ export function SendScreen({ navigation, route }: RootStackScreenProps<"Send">) 
 
   const handleMax = () => { lightTap(); takeAll(); };
 
-  const startReview = async (trimmedTo: string, wanted = amount, canLower = isMax): Promise<void> => {
+  const startReview = async (typed: string, confirmed = false, wanted = amount, canLower = isMax): Promise<void> => {
     const context = review.capture();
     const parsedAmount = parseAmountInput(wanted);
     if (parsedAmount == null) { setError("Enter a valid amount."); return; }
-    const transferOf = (value: RuntimeNumeric): ReviewedTransfer["call"] => ({
-      contract: activeToken,
-      function: "transfer",
-      kwargs: { to: trimmedTo, amount: value }
-    });
     setError(null); setEstimating(true);
     try {
+      const recipient = (await rpc.lookupAccount(typed)) ?? { account: typed, name: null, image: null };
+      if (recipient.account === state.publicKey) {
+        setError("You can't send tokens to your own address.");
+        return;
+      }
+      if (!confirmed && !isRecognizedXianRecipient(recipient.account)) {
+        setUnrecognizedRecipient(typed);
+        return;
+      }
+      const transferOf = (value: RuntimeNumeric): ReviewedTransfer["call"] => ({
+        contract: activeToken,
+        function: "transfer",
+        kwargs: { to: recipient.account, amount: value }
+      });
       const { estimate, chiRate, shortfall } = await estimateSpend({
         balance: activeToken === NATIVE_TOKEN_CONTRACT ? state.assetBalances[NATIVE_TOKEN_CONTRACT] : null,
         amount: formatRuntimeInput(parsedAmount),
@@ -97,12 +107,12 @@ export function SendScreen({ navigation, route }: RootStackScreenProps<"Send">) 
       });
       if (shortfall && canLower && shortfall.max !== "0") {
         setAmount(shortfall.max);
-        return await startReview(trimmedTo, shortfall.max, false);
+        return await startReview(typed, confirmed, shortfall.max, false);
       }
       if (shortfall) { setError(nativeShortfallMessage(shortfall)); return; }
       if (!review.confirm(context)) return;
       lightTap();
-      setStep({ phase: "review", transfer: { call: transferOf(parsedAmount), tokenSymbol, estimate, chiRate } });
+      setStep({ phase: "review", transfer: { call: transferOf(parsedAmount), recipient, tokenSymbol, estimate, chiRate } });
     } catch (e) { setError(e instanceof Error ? e.message : "Estimation failed"); }
     finally { setEstimating(false); }
   };
@@ -115,14 +125,6 @@ export function SendScreen({ navigation, route }: RootStackScreenProps<"Send">) 
     const trimmedTo = normalizeXianRecipient(to);
     setTo(trimmedTo);
     if (!trimmedTo) { setError("Enter who receives it."); return; }
-    if (trimmedTo === state.publicKey) {
-      setError("You can't send tokens to your own address.");
-      return;
-    }
-    if (!isRecognizedXianRecipient(trimmedTo)) {
-      setUnrecognizedRecipient(trimmedTo);
-      return;
-    }
     await startReview(trimmedTo);
   };
 
@@ -130,7 +132,7 @@ export function SendScreen({ navigation, route }: RootStackScreenProps<"Send">) 
     const recipient = unrecognizedRecipient;
     setUnrecognizedRecipient(null);
     if (recipient) {
-      void startReview(recipient);
+      void startReview(recipient, true);
     }
   };
 
@@ -178,7 +180,7 @@ export function SendScreen({ navigation, route }: RootStackScreenProps<"Send">) 
 
   if (step.phase === "review") {
     const { transfer } = step;
-    const { call, estimate, chiRate } = transfer;
+    const { call, recipient, estimate, chiRate } = transfer;
     const asset = { contract: call.contract, symbol: transfer.tokenSymbol };
     const contact = state.contacts.find(({ address }) => address === call.kwargs.to);
     return (
@@ -190,6 +192,14 @@ export function SendScreen({ navigation, route }: RootStackScreenProps<"Send">) 
         />
         <Card>
           {contact && <Fact label="Contact" value={contact.name} />}
+          {recipient.name && (
+            // A web picture would show its server who is about to pay; one from the chain does not.
+            <Fact
+              label="Name"
+              value={recipient.name}
+              lead={<AccountSeal address={recipient.account} image={recipient.image?.startsWith("data:") ? recipient.image : null} size={22} />}
+            />
+          )}
           <Fact label="To" value={call.kwargs.to} mono />
           <Fact label="Network" value={state.activeNetworkName ?? "Unknown"} />
           <Fact label="Fee" value={formatFee(estimate.estimated, chiRate)} />
@@ -238,7 +248,7 @@ export function SendScreen({ navigation, route }: RootStackScreenProps<"Send">) 
         label="To"
         value={to}
         onChangeText={setTo}
-        placeholder="Wallet address"
+        placeholder="Name or address"
         end={<IconButton icon="book" label="Choose a contact" onPress={() => { lightTap(); Keyboard.dismiss(); setShowContacts(true); }} />}
       />
 
@@ -301,7 +311,9 @@ export function SendScreen({ navigation, route }: RootStackScreenProps<"Send">) 
       <AppDialog
         visible={unrecognizedRecipient != null}
         title="Check the recipient"
-        message="This is neither a Xian address nor a contract name. Funds sent to a wrong recipient are lost."
+        message={`${unrecognizedRecipient && xianName(unrecognizedRecipient)
+          ? "Nobody on this network has this name."
+          : "This is neither a Xian address nor a contract name."} Funds sent to a wrong recipient are lost.`}
         onRequestClose={() => setUnrecognizedRecipient(null)}
         actions={[
           { title: "Cancel", variant: "secondary", onPress: () => setUnrecognizedRecipient(null) },

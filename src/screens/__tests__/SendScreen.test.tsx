@@ -24,13 +24,19 @@ import { SendScreen } from "../SendScreen";
 describe("SendScreen", () => {
   const mockEstimateChi = jest.fn() as jest.Mock;
   const mockSendTransaction = jest.fn() as jest.Mock;
+  const mockLookupAccount = jest.fn() as jest.Mock;
   const mockRefreshBalances = jest.fn(async () => undefined) as jest.Mock;
   const mockShowToast = jest.fn() as jest.Mock;
   const mockNotifyActivityChanged = jest.fn() as jest.Mock;
 
+  /** Lets the lookup of the recipient finish while the press itself goes on. */
+  const recipientFound = async () => { for (let turn = 0; turn < 10; turn++) await Promise.resolve(); };
+
   beforeEach(() => {
     jest.clearAllMocks();
     jest.useFakeTimers();
+    mockLookupAccount.mockImplementation(async (text) =>
+      /^[0-9a-f]{64}$/.test(text as string) ? { account: text, name: null, image: null } : null);
     mockUseWallet.mockReturnValue({
       state: {
         publicKey: "sender",
@@ -44,6 +50,7 @@ describe("SendScreen", () => {
       },
       rpc: {
         getChiRate: jest.fn(async () => 20),
+        lookupAccount: mockLookupAccount,
         estimateChi: mockEstimateChi,
         sendTransaction: mockSendTransaction
       },
@@ -80,7 +87,7 @@ describe("SendScreen", () => {
 
   it("keeps a private invoice out of the public recipient override", async () => {
     const screen = await render(<SendScreen navigation={{ navigate: jest.fn() } as never} route={{} as never} />);
-    await fireEvent.changeText(screen.getByPlaceholderText("Wallet address"), "  XmI1:invoice  ");
+    await fireEvent.changeText(screen.getByPlaceholderText("Name or address"), "  XmI1:invoice  ");
     await fireEvent.changeText(screen.getByPlaceholderText("0.00"), "1");
     await fireEvent.press(screen.getByText("Review"));
     expect(screen.getByText("This is a private invoice. Use Pay privately instead.")).toBeTruthy();
@@ -98,7 +105,7 @@ describe("SendScreen", () => {
       const navigation = { navigate: jest.fn() } as unknown as React.ComponentProps<typeof SendScreen>["navigation"];
       const route = { params: { token: "currency" } } as unknown as React.ComponentProps<typeof SendScreen>["route"];
       const screen = await render(<SendScreen navigation={navigation} route={route} />);
-      await fireEvent.changeText(screen.getByPlaceholderText("Wallet address"), "ab".repeat(32));
+      await fireEvent.changeText(screen.getByPlaceholderText("Name or address"), "ab".repeat(32));
       await fireEvent.changeText(screen.getByPlaceholderText("0.00"), "1");
       await fireEvent.press(screen.getByText("Review"));
       await waitFor(() => expect(screen.getByText("Send transaction")).toBeTruthy());
@@ -117,10 +124,11 @@ describe("SendScreen", () => {
     const navigation = { navigate: jest.fn() } as unknown as React.ComponentProps<typeof SendScreen>["navigation"];
     const route = { params: { token: "currency" } } as unknown as React.ComponentProps<typeof SendScreen>["route"];
     const screen = await render(<SendScreen navigation={navigation} route={route} />);
-    await fireEvent.changeText(screen.getByPlaceholderText("Wallet address"), "ab".repeat(32));
+    await fireEvent.changeText(screen.getByPlaceholderText("Name or address"), "ab".repeat(32));
     await fireEvent.changeText(screen.getByPlaceholderText("0.00"), "1");
     const pendingReview = fireEvent.press(screen.getByText("Review"));
-    await waitFor(() => expect(mockEstimateChi).toHaveBeenCalled());
+    await recipientFound();
+    expect(mockEstimateChi).toHaveBeenCalled();
     const previous = mockUseWallet() as { state: Record<string, unknown> };
     mockUseWallet.mockReturnValue({ ...previous, state: { ...previous.state, publicKey: "other-account" } });
     await screen.rerender(<SendScreen navigation={navigation} route={route} />);
@@ -136,11 +144,12 @@ describe("SendScreen", () => {
     mockSendTransaction.mockImplementation(async () => ({ submitted: true, admission: "accepted", finalized: true }));
     const screen = await render(<SendScreen navigation={{ navigate: jest.fn() } as never} route={{ params: { token: "currency" } } as never} />);
 
-    await fireEvent.changeText(screen.getByPlaceholderText("Wallet address"), "ab".repeat(32));
+    await fireEvent.changeText(screen.getByPlaceholderText("Name or address"), "ab".repeat(32));
     await fireEvent.changeText(screen.getByPlaceholderText("0.00"), "1");
     const pendingReview = fireEvent.press(screen.getByText("Review"));
-    await waitFor(() => expect(mockEstimateChi).toHaveBeenCalled());
-    await fireEvent.changeText(screen.getByPlaceholderText("Wallet address"), "cd".repeat(32));
+    await recipientFound();
+    expect(mockEstimateChi).toHaveBeenCalled();
+    await fireEvent.changeText(screen.getByPlaceholderText("Name or address"), "cd".repeat(32));
     await fireEvent.changeText(screen.getByPlaceholderText("0.00"), "5");
     await act(async () => { finish({ estimated: 12, supply: 14 }); });
     await pendingReview;
@@ -157,7 +166,7 @@ describe("SendScreen", () => {
     const navigation = { navigate: jest.fn() } as unknown as React.ComponentProps<typeof SendScreen>["navigation"];
     const route = { params: { token: "currency" } } as unknown as React.ComponentProps<typeof SendScreen>["route"];
     const screen = await render(<SendScreen navigation={navigation} route={route} />);
-    await fireEvent.changeText(screen.getByPlaceholderText("Wallet address"), "ab".repeat(32));
+    await fireEvent.changeText(screen.getByPlaceholderText("Name or address"), "ab".repeat(32));
     await fireEvent.changeText(screen.getByPlaceholderText("0.00"), "1");
     await fireEvent.press(screen.getByText("Review"));
     await waitFor(() => expect(screen.getByText("Send transaction")).toBeTruthy());
@@ -181,7 +190,7 @@ describe("SendScreen", () => {
     const navigation = { navigate: jest.fn() } as unknown as React.ComponentProps<typeof SendScreen>["navigation"];
     const route = { params: { token: "currency" } } as unknown as React.ComponentProps<typeof SendScreen>["route"];
     const screen = await render(<SendScreen navigation={navigation} route={route} />);
-    await fireEvent.changeText(screen.getByPlaceholderText("Wallet address"), "aB".repeat(32));
+    await fireEvent.changeText(screen.getByPlaceholderText("Name or address"), "aB".repeat(32));
     await fireEvent.changeText(screen.getByPlaceholderText("0.00"), "1");
     await fireEvent.press(screen.getByText("Review"));
     await waitFor(() => expect(screen.getByText("Send transaction")).toBeTruthy());
@@ -207,7 +216,7 @@ describe("SendScreen", () => {
     const navigate = jest.fn();
     const screen = await render(<SendScreen navigation={{ navigate } as never} route={{ params: { token: "currency" } } as never} />);
 
-    await fireEvent.changeText(screen.getByPlaceholderText("Wallet address"), "ab".repeat(32));
+    await fireEvent.changeText(screen.getByPlaceholderText("Name or address"), "ab".repeat(32));
     await fireEvent.changeText(screen.getByPlaceholderText("0.00"), "1");
     await fireEvent.press(screen.getByText("Review"));
     await fireEvent.press(await screen.findByText("Send transaction"));
@@ -235,7 +244,7 @@ describe("SendScreen", () => {
   it("sends what is left after the fee with Max", async () => {
     mockEstimateChi.mockImplementation(async () => ({ estimated: 12_000, supply: 12_002 }));
     const screen = await render(<SendScreen navigation={{ navigate: jest.fn() } as never} route={{ params: { token: "currency" } } as never} />);
-    await fireEvent.changeText(screen.getByPlaceholderText("Wallet address"), "ab".repeat(32));
+    await fireEvent.changeText(screen.getByPlaceholderText("Name or address"), "ab".repeat(32));
     await fireEvent.press(screen.getByText("Max"));
     await fireEvent.press(screen.getByText("Review"));
     expect(await screen.findByText("9007199254741392.85 XIAN")).toBeTruthy();
@@ -251,7 +260,7 @@ describe("SendScreen", () => {
     const route = { params: { token: "currency" } } as unknown as React.ComponentProps<typeof SendScreen>["route"];
     const screen = await render(<SendScreen navigation={navigation} route={route} />);
 
-    await fireEvent.changeText(screen.getByPlaceholderText("Wallet address"), "ab".repeat(32));
+    await fireEvent.changeText(screen.getByPlaceholderText("Name or address"), "ab".repeat(32));
     await fireEvent.changeText(screen.getByLabelText("Amount"), "9007199254741993");
     await fireEvent.press(screen.getByText("Review"));
 
@@ -281,7 +290,7 @@ describe("SendScreen", () => {
     const route = { params: { token: "currency" } } as unknown as React.ComponentProps<typeof SendScreen>["route"];
     const screen = await render(<SendScreen navigation={navigation} route={route} />);
 
-    await fireEvent.changeText(screen.getByPlaceholderText("Wallet address"), "ab".repeat(32));
+    await fireEvent.changeText(screen.getByPlaceholderText("Name or address"), "ab".repeat(32));
     await fireEvent.changeText(
       screen.getByPlaceholderText("0.00"),
       "9007199254740993"
@@ -376,7 +385,7 @@ describe("SendScreen", () => {
     const route = { params: { token: "currency" } } as unknown as React.ComponentProps<typeof SendScreen>["route"];
     const screen = await render(<SendScreen navigation={navigation} route={route} />);
 
-    await fireEvent.changeText(screen.getByPlaceholderText("Wallet address"), "ab".repeat(32));
+    await fireEvent.changeText(screen.getByPlaceholderText("Name or address"), "ab".repeat(32));
     await fireEvent.changeText(screen.getByPlaceholderText("0.00"), "12.5");
     await fireEvent.press(screen.getByText("Review"));
 
@@ -408,6 +417,56 @@ describe("SendScreen", () => {
     );
   });
 
+  describe("a recipient known by name", () => {
+    const account = "cd".repeat(32);
+    const review = async (typed: string) => {
+      const screen = await render(<SendScreen navigation={{ navigate: jest.fn() } as never} route={{ params: { token: "currency" } } as never} />);
+      await fireEvent.changeText(screen.getByPlaceholderText("Name or address"), typed);
+      await fireEvent.changeText(screen.getByPlaceholderText("0.00"), "1");
+      await fireEvent.press(screen.getByText("Review"));
+      return screen;
+    };
+    beforeEach(() => { mockEstimateChi.mockImplementation(async () => ({ estimated: 50, supply: 52 })); });
+
+    it("pays the account behind the name and shows both", async () => {
+      mockLookupAccount.mockImplementation(async () => ({ account, name: "alice", image: "data:image/png;base64,AAAA" }));
+      const screen = await review("Alice");
+      expect(await screen.findByText("alice")).toBeTruthy();
+      expect(screen.getByText(account)).toBeTruthy();
+      expect(screen.getByTestId("account-picture").props.source).toEqual({ uri: "data:image/png;base64,AAAA" });
+      expect(mockEstimateChi).toHaveBeenCalledWith(expect.objectContaining({ kwargs: { to: account, amount: 1 } }));
+      await fireEvent.press(screen.getByText("Edit"));
+      expect(screen.getByDisplayValue("Alice")).toBeTruthy();
+    });
+
+    it("does not load a picture from the web for somebody else's account", async () => {
+      mockLookupAccount.mockImplementation(async () => ({ account, name: "alice", image: "https://a.example/me.png" }));
+      const screen = await review("alice");
+      expect(await screen.findByText("alice")).toBeTruthy();
+      expect(screen.queryByTestId("account-picture")).toBeNull();
+    });
+
+    it("stops when the name cannot be looked up", async () => {
+      mockLookupAccount.mockImplementation(async () => { throw new Error("Network request failed"); });
+      const screen = await review("alice");
+      expect(await screen.findByText("Network request failed")).toBeTruthy();
+      expect(screen.queryByText("Send anyway")).toBeNull();
+      expect(mockEstimateChi).not.toHaveBeenCalled();
+    });
+
+    it("refuses the name of the paying account", async () => {
+      mockLookupAccount.mockImplementation(async () => ({ account: "sender", name: "me1", image: null }));
+      const screen = await review("me1");
+      expect(await screen.findByText("You can't send tokens to your own address.")).toBeTruthy();
+    });
+
+    it("says that nobody has the name", async () => {
+      const screen = await review("nobody");
+      expect(await screen.findByText(/Nobody on this network has this name/)).toBeTruthy();
+      expect(mockEstimateChi).not.toHaveBeenCalled();
+    });
+  });
+
   it("allows unrecognized recipients after explicit in-app confirmation", async () => {
     mockEstimateChi.mockImplementation(async () => ({
       estimated: 12_000,
@@ -418,7 +477,7 @@ describe("SendScreen", () => {
     const route = { params: { token: "currency" } } as unknown as React.ComponentProps<typeof SendScreen>["route"];
     const screen = await render(<SendScreen navigation={navigation} route={route} />);
 
-    await fireEvent.changeText(screen.getByPlaceholderText("Wallet address"), "qwe");
+    await fireEvent.changeText(screen.getByPlaceholderText("Name or address"), "qwe");
     await fireEvent.changeText(screen.getByPlaceholderText("0.00"), "5");
     await fireEvent.press(screen.getByText("Review"));
 
@@ -445,7 +504,7 @@ describe("SendScreen", () => {
     const route = { params: { token: "currency" } } as unknown as React.ComponentProps<typeof SendScreen>["route"];
     const screen = await render(<SendScreen navigation={navigation} route={route} />);
 
-    await fireEvent.changeText(screen.getByPlaceholderText("Wallet address"), "qwe");
+    await fireEvent.changeText(screen.getByPlaceholderText("Name or address"), "qwe");
     await fireEvent.changeText(screen.getByPlaceholderText("0.00"), "5");
     await fireEvent.press(screen.getByText("Review"));
 
