@@ -92,10 +92,10 @@ app covers:
 | Swap tokens | `Trade` | in-wallet DEX swap through `con_dex` with reserve-based quotes, slippage, deadline, and automatic approval |
 | Inspect balances | `Home`, `TokenDetail` | reads token balances through `@xian-tech/client` |
 | Review activity | `Activity` | shows indexed history and local pending submissions, including signed private payments |
-| Manage networks | `Networks`, `Settings` | stores RPC / dashboard presets and switches active network |
+| Manage networks | `Settings` → Networks | stores RPC / dashboard presets and switches active network |
 | Advanced contract call | `AdvancedTx` | loads contract methods, validates kwargs JSON, estimates chi, sends tx |
 | WalletConnect dapps | `Apps`, walletconnect lib | pair via QR or `wc:` URI, approve exactly the Xian scopes shown, enforce each live session request, and disconnect sessions |
-| Encrypted backup | `Settings`, wallet-backup lib | export encrypted backup JSON via Share sheet; import a backup file or pasted JSON |
+| Encrypted backup | `Settings` → Encrypted backup, wallet-backup lib | export encrypted backup JSON via Share sheet; import a backup file or pasted JSON |
 
 The default network preset points at `http://127.0.0.1:26657`, which is
 convenient for local desktop testing but not always reachable from a device:
@@ -157,10 +157,13 @@ npm run test
 
 - `App.tsx`, `index.ts` — Expo entrypoint and root component.
 - `src/screens/` — top-level screens: `Setup`, `Home`, `Send`, `Trade`,
-  `Receive`, `Activity`, `Apps`, `Networks`, `Settings`,
+  `Receive`, `Activity`, `Apps`, `Settings`, `ManageAssets`,
   `TokenDetail`, `AdvancedTx`, `Lock`.
+- `src/screens/settings/` — one screen for each row in Settings.
 - `src/navigation/` — React Navigation stack and tab navigators.
-- `src/components/` — shared UI components.
+- `src/components/` — shared UI components. Screens are built from these
+  (`Screen`, `Card`, `Row`, `Button`, `Sheet`, …) and set no colours or fonts of
+  their own.
 - `src/lib/` — wallet domain layer:
   - `wallet-context.tsx`, `wallet-controller.ts` — wallet state, lock /
     unlock, account selection, network switching.
@@ -177,7 +180,9 @@ npm run test
     and input validation helpers.
   - `crypto-polyfill.ts`, `haptics.ts` — platform polyfills and haptic
     helpers.
-- `src/theme/` — theme tokens and styling primitives.
+- `src/theme/` — the light and dark palettes, type styles and the brand mark.
+  Red is kept for signing and for what needs the user; other main actions are
+  ink.
 - `android/` — native Android project produced by Expo prebuild.
 - `ios/` — native iOS project produced by Expo prebuild.
 - `assets/` — app icons, splash images, fonts.
@@ -249,6 +254,6 @@ npm run ios
 
 ## Hybrid Xian accounts
 
-In Settings, Account security can create a native hybrid account, enroll an eligible existing address, rotate keys, or recover using an offline master backup. Save and reopen the encrypted master backup with a password of at least 12 characters before submission. Fund the displayed native address for the transition fee on metered networks. Check the status on the selected chain and activate the confirmed account. Keep the master offline. An active credential can spend funds. Rotation and recovery both require the current recovery credential from the encrypted master or recovery backup.
+In Settings, Hybrid account keys can create a native hybrid account, enroll an eligible existing address, rotate keys, or recover using an offline master backup. Save and reopen the encrypted master backup with a password of at least 12 characters before submission. Fund the displayed native address for the transition fee on metered networks. Check the status on the selected chain and activate the confirmed account. Keep the master offline. An active credential can spend funds. Rotation and recovery both require the current recovery credential from the encrypted master or recovery backup.
 
 Receive verifies the selected address against the committed account policy before showing its QR code. On a strict network, create or restore and activate a hybrid account before accepting payments. Use the address displayed during native creation only to prefund registration.
