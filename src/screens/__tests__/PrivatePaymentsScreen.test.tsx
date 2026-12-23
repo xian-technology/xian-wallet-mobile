@@ -19,6 +19,7 @@ const mockState = {
   rpcUrl: "http://localhost",
   unlocked: true,
 };
+const mockDeadline = { current: Infinity };
 jest.mock("../../lib/private-payments", () => ({
   createPrivatePayments: () => ({
     activate: jest.fn(),
@@ -28,7 +29,7 @@ jest.mock("../../lib/private-payments", () => ({
   }),
 }));
 jest.mock("../../lib/wallet-context", () => ({
-  useWallet: () => ({ state: mockState, notifyActivityChanged: mockNotify }),
+  useWallet: () => ({ state: mockState, sessionDeadline: mockDeadline, notifyActivityChanged: mockNotify }),
 }));
 jest.mock("../../lib/local-activity", () => ({
   ...jest.requireActual("../../lib/local-activity"),
@@ -135,6 +136,27 @@ it("reviews a public withdrawal in exact XIAN with a capped public fee before si
       finalized: true,
     }),
   );
+});
+it.each([
+  [{ finalized: true }, "Withdrawal finalized. The XIAN is on the public account.", true],
+  [{ finalized: true, failed: true }, "The transaction failed on chain. No XIAN was moved.", false],
+  [{ finalized: false }, "Submitted. Do not send it again: check the pending transaction for its result.", true]
+])("says at the top how a payment ended (%j), and does not leave a sent one in the form", async (receipt, text, emptied) => {
+  const answer = mockRun.getMockImplementation()!;
+  mockRun.mockImplementation(async (cmd) => (cmd.action === "approve" ? { receipt: { hash: receiptHash, ...receipt } } : answer(cmd)));
+  const s = await render(<PrivatePaymentsScreen />);
+  await fireEvent.press(await s.findByText("Withdraw XIAN"));
+  await fireEvent.changeText(s.getByLabelText("Amount in XIAN"), "0.00000013");
+  await fireEvent.changeText(s.getByLabelText("Public XIAN account"), "f".repeat(64));
+  await fireEvent.changeText(s.getByLabelText("Maximum fee budget in chi"), "456");
+  await fireEvent.press(s.getByText("Review payment"));
+  await fireEvent.press(await s.findByText("Confirm and submit"));
+  await s.findByText(text);
+  if (emptied) {
+    await fireEvent.press(await s.findByText("Withdraw XIAN"));
+    expect(s.queryByText(text)).toBeNull();
+  }
+  expect(s.getByLabelText("Amount in XIAN").props.value).toBe(emptied ? "" : "0.00000013");
 });
 it("shows only verified note balances, and requires separate allowance and deposit approvals", async () => {
   const s = await render(<PrivatePaymentsScreen />);
@@ -264,6 +286,36 @@ it("drops a late import after changing network and returning to the same account
     finish(invoice);
   });
   expect(s.getByLabelText("Recipient’s private invoice").props.value).toBe("");
+});
+
+it("shows a failure as one, and success not", async () => {
+  jest.mocked(Clipboard.getStringAsync).mockResolvedValue(invoice);
+  mockRun.mockImplementation(async (cmd) => {
+    if (cmd.action === "status") return status;
+    throw new Error("The node did not answer.");
+  });
+  const s = await render(<PrivatePaymentsScreen route={route("send")} />);
+  await fireEvent.press(await s.findByText("Paste private invoice"));
+  await s.findByText("Complete one-time invoice loaded.");
+  expect(s.queryByRole("alert")).toBeNull();
+  await fireEvent.changeText(s.getByLabelText("Amount in XIAN"), "nonsense");
+  await fireEvent.press(s.getByText("Review payment"));
+  expect(s.getByRole("alert")).toBeTruthy();
+});
+
+it.each([
+  ["keeps work that began before the last touch", 60_000, invoice],
+  ["drops work that ends after the wallet is due to lock", -1, ""],
+])("%s", async (_name, left, expected) => {
+  let finish!: (value: string) => void;
+  jest.mocked(Clipboard.getStringAsync).mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
+  mockDeadline.current = Date.now() + 30_000;
+  const s = await render(<PrivatePaymentsScreen route={route("send")} />);
+  await fireEvent.press(await s.findByText("Paste private invoice"));
+  mockDeadline.current = Date.now() + left;
+  await act(async () => { finish(invoice); });
+  expect(s.getByLabelText("Recipient’s private invoice").props.value).toBe(expected);
+  mockDeadline.current = Infinity;
 });
 
 it("estimates only a public allowance with explicit consent and reviews the numeric cap before signing", async () => {

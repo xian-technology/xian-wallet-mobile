@@ -21,7 +21,7 @@ import {
   type PrivateWalletCommand,
 } from "@xian-tech/client/matrict-product";
 import { Amount } from "../components/Amount";
-import { Banner, Statement } from "../components/Banner";
+import { Banner, type Tone, Statement } from "../components/Banner";
 import { Button } from "../components/Button";
 import { Card, Fact } from "../components/Card";
 import { CODE_INPUT, Input, SECRET_INPUT } from "../components/Input";
@@ -32,6 +32,7 @@ import { RADIUS, themed, useColors } from "../theme";
 import { createPrivatePayments } from "../lib/private-payments";
 import { PrivateEngine } from "../private/PrivateEngine";
 import type { PrivateEngineBridge } from "../private/bridge";
+import { formatNumber } from "../lib/format";
 import { useWallet } from "../lib/wallet-context";
 import { activityNetworkKey, finalizeLocalActivityTx } from "../lib/local-activity";
 import type { RootStackScreenProps, PrivateSection } from "../navigation/types";
@@ -44,12 +45,26 @@ const operationTitle: Record<PrivatePaymentOperation, string> = {
 };
 const visibility: Record<PrivatePaymentOperation, string> = {
   allowance:
-    "The public allowance authorizes the pool to take this exact amount. Enter zero to revoke it.",
+    "The public allowance authorizes the pool to take this exact amount.",
   deposit: "Your public account and deposit amount appear on chain.",
   transfer:
     "Your fee payer and transaction timing are public. The payment amount and recipient are shielded.",
   withdraw: "The withdrawal amount and destination account appear on chain.",
 };
+
+const FINALIZED: Record<PrivatePaymentOperation, string> = {
+  allowance: "Allowance finalized.",
+  deposit: "Deposit finalized. The XIAN is in your private balance.",
+  transfer: "Private payment finalized.",
+  withdraw: "Withdrawal finalized. The XIAN is on the public account.",
+};
+
+/** How a submitted transaction ended; `op` is unknown for one from an earlier visit. */
+function receiptNotice(receipt: { finalized: boolean; failed?: boolean }, op?: PrivatePaymentOperation): { text: string; tone: Tone } {
+  if (receipt.failed) return { text: "The transaction failed on chain. No XIAN was moved.", tone: "danger" };
+  if (receipt.finalized) return { text: op ? FINALIZED[op] : "The transaction is finalized.", tone: "ok" };
+  return { text: "Submitted. Do not send it again: check the pending transaction for its result.", tone: "warning" };
+}
 
 const shortInvoice = (invoice: string) => `${invoice.slice(0, 17)}…${invoice.slice(-12)}`;
 
@@ -75,7 +90,7 @@ function PaymentReview({ review }: { review: PrivatePaymentReview }) {
         />
         {isInvoice && <Fingerprint invoice={review.recipient} />}
         <Fact label="Public fee payer" value={review.sender} mono />
-        <Fact label="Maximum fee" value={`${review.chi} chi`} />
+        <Fact label="Maximum fee" value={`${formatNumber(review.chi)} chi`} />
         <Fact label="Network" value={review.scope.chain_id} mono />
         <Fact label="Pool" value={review.scope.pool_id} mono />
         <Fact label="Finalized height" value={String(review.height)} />
@@ -147,8 +162,10 @@ export function PrivatePaymentsScreen({
     amount: string;
     height: string;
   } | null>(null);
-  const [message, setMessage] = useState(""),
+  const [notice, setNotice] = useState<{ text: string; tone: Tone } | null>(null),
     [progress, setProgress] = useState("");
+  const setMessage = (text: string) => setNotice(text ? { text, tone: "muted" } : null);
+  const fail = (error: unknown) => setNotice({ text: error instanceof Error ? error.message : String(error), tone: "danger" });
   const generation = useRef(0),
     inFlight = useRef(false);
   const page = useRef<ScrollView>(null);
@@ -183,7 +200,7 @@ export function PrivatePaymentsScreen({
         setPending(r.pendingHash ?? null);
       })
       .catch((e) => {
-        if (id === generation.current) setMessage(e.message);
+        if (id === generation.current) fail(e);
       })
       .finally(() => {
         if (id === generation.current) setProgress("");
@@ -198,7 +215,22 @@ export function PrivatePaymentsScreen({
     setSecret("");
     return value;
   };
+  /** What was sent must not stand there as if it still had to be. */
+  const emptyForm = () => {
+    setMove(null);
+    setRecipient("");
+    setAmount("");
+    setChi("");
+  };
   const top = () => page.current?.scrollTo({ y: 0, animated: false });
+  /** A new form starts without the password and without the result of the last one. */
+  const openMove = (next: "allowance" | "withdraw") => {
+    setMove(next);
+    setRecipient("");
+    setSecret("");
+    setMessage("");
+    top();
+  };
   async function perform(
     label: string,
     work: (current: () => boolean) => Promise<void>,
@@ -215,7 +247,7 @@ export function PrivatePaymentsScreen({
     try {
       if (current()) await work(current);
     } catch (e) {
-      if (current()) setMessage(e instanceof Error ? e.message : String(e));
+      if (current()) fail(e);
     } finally {
       inFlight.current = false;
       if (current()) setProgress("");
@@ -234,19 +266,18 @@ export function PrivatePaymentsScreen({
         setEditingPin(false);
         setPin("");
         setInvoice("");
-        setRecipient("");
-        setAmount("");
-        setChi("");
+        emptyForm();
         setSecret("");
         setReceipt(null);
         setBalance(null);
-        setMove(null);
       }
       if (r.exists !== undefined) setExists(r.exists);
       if (r.review) setReview(r.review);
       if (r.receipt) {
         setReceipt(r.receipt);
+        setNotice(receiptNotice(r.receipt, input.action === "approve" ? review?.op : undefined));
         setBalance(null);
+        if (!r.receipt.failed && review?.op !== "allowance") emptyForm();
         if (input.action === "approve" && review) {
           const allowance = review.op === "allowance";
           // Persist only public receipt metadata. Private amounts, invoices and note records stay out of activity.
@@ -409,19 +440,16 @@ export function PrivatePaymentsScreen({
         },
       );
     } catch (e) {
-      setMessage(e instanceof Error ? e.message : String(e));
+      fail(e);
       top();
     }
   }
   function switchSection(next: PrivateSection) {
     if (inFlight.current || review) return;
     setSection(next);
-    setMove(null);
+    emptyForm();
     setSecret("");
     setInvoice("");
-    setRecipient("");
-    setAmount("");
-    setChi("");
     setMessage("");
     setEditingPin(false);
     top();
@@ -489,7 +517,7 @@ export function PrivatePaymentsScreen({
           <Txt kind="label" accessibilityLiveRegion="polite" style={{ flex: 1 }}>{progress}</Txt>
         </View>
       )}
-      {!!message && <Banner tone="muted">{message}</Banner>}
+      {notice && <Banner tone={notice.tone}>{notice.text}</Banner>}
       {checked && (!enabled || editingPin) && !review && (
         <Card
           title="Validating node profile"
@@ -653,15 +681,11 @@ export function PrivatePaymentsScreen({
                 <Group title="Move XIAN">
                   <Row
                     title="Deposit XIAN"
-                    note="From your public balance to your private one"
+                    note="From your public balance"
                     icon="arrow-down-left"
                     leads="in"
                     disabled={busy || !!pending}
-                    onPress={() => {
-                      setMove("allowance");
-                      setRecipient("");
-                      top();
-                    }}
+                    onPress={() => openMove("allowance")}
                   />
                   <Row
                     title="Withdraw XIAN"
@@ -669,11 +693,7 @@ export function PrivatePaymentsScreen({
                     icon="arrow-up-right"
                     leads="in"
                     disabled={busy || !!pending}
-                    onPress={() => {
-                      setMove("withdraw");
-                      setRecipient("");
-                      top();
-                    }}
+                    onPress={() => openMove("withdraw")}
                   />
                 </Group>
                 <Group title="Backup and network">
@@ -704,7 +724,7 @@ export function PrivatePaymentsScreen({
               <Card title={op === "transfer" ? "Pay with private XIAN" : operationTitle[op]} subtitle={visibility[op]}>
                 {(op === "deposit" || op === "allowance") && (
                   <>
-                    <Txt kind="note">First approve the exact amount, then review the deposit separately.</Txt>
+                    <Txt kind="note">First approve the exact amount, then review the deposit separately. Zero revokes an allowance.</Txt>
                     <Button
                       title={
                         op === "allowance"
@@ -714,13 +734,8 @@ export function PrivatePaymentsScreen({
                       variant="secondary"
                       disabled={busy}
                       onPress={() => {
-                        if (op === "allowance") {
-                          checkAllowance();
-                          return;
-                        }
-                        setMove("allowance");
-                        setRecipient("");
-                        setSecret("");
+                        if (op === "allowance") checkAllowance();
+                        else openMove("allowance");
                       }}
                     />
                   </>

@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import { View } from "react-native";
 import { DomWebView, type DomWebViewRef } from "@expo/dom-webview";
 import { PrivateEngineBridge } from "./bridge";
 const uri: string = require("../../.expo/private-engine/uri");
@@ -31,23 +32,28 @@ export function PrivateEngine({
     attach(null);
   };
   return (
-    <DomWebView
-      ref={view}
-      source={{ uri }}
-      // Out of the page's layout and all but clear: it has nothing to show.
-      containerStyle={{ position: "absolute", width: 1, height: 1, flex: 0, opacity: 0.01 }}
-      style={{ width: 1, height: 1 }}
+    // Out of the page's layout, all but clear, and never read out: it has nothing to show.
+    <View
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
       pointerEvents="none"
-      accessible={false}
-      useExpoModulesBridge={false}
-      webviewDebuggingEnabled={false}
-      onContentProcessDidTerminate={disconnect}
-      onRenderProcessGone={disconnect}
-      onMessage={({ nativeEvent }) => {
-        if (nativeEvent.url !== uri) return;
-        bridge.receive(nativeEvent.data);
-        if (bridge.ready) attach(bridge);
-      }}
-    />
+      style={{ position: "absolute", width: 1, height: 1, opacity: 0.01 }}
+    >
+      <DomWebView
+        ref={view}
+        source={{ uri }}
+        containerStyle={{ width: 1, height: 1, flex: 0 }}
+        style={{ width: 1, height: 1 }}
+        useExpoModulesBridge={false}
+        webviewDebuggingEnabled={false}
+        onContentProcessDidTerminate={disconnect}
+        onRenderProcessGone={disconnect}
+        onMessage={({ nativeEvent }) => {
+          if (nativeEvent.url !== uri) return;
+          bridge.receive(nativeEvent.data);
+          if (bridge.ready) attach(bridge);
+        }}
+      />
+    </View>
   );
 }
