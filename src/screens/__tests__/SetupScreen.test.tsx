@@ -209,6 +209,8 @@ describe("SetupScreen", () => {
     await fireEvent.press(screen.getByText("Choose backup file"));
 
     await waitFor(() => expect(screen.getByText("backup.json")).toBeTruthy());
+    // Thousands of characters would push the password field off the page.
+    expect(screen.getByLabelText("Or paste its contents").props.value).toBe("");
     await fireEvent.press(screen.getByText("Import backup"));
 
     await waitFor(() =>

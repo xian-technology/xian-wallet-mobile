@@ -238,7 +238,7 @@ function SetupForm({ form, onBack, onPhrase }: { form: Form; onBack: () => void;
             mono
             multiline
             label="Or paste its contents"
-            value={secret}
+            value={fileName ? "" : secret}
             onChangeText={(value) => {
               setSecret(value);
               setFileName(null);

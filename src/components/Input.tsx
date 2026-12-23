@@ -69,5 +69,6 @@ const useStyles = themed((colors) => ({
   focused: { borderColor: colors.ink },
   // Letter spacing said even when none: iOS reuses fields and keeps the last one's.
   input: { flex: 1, minWidth: 0, paddingVertical: 12, paddingLeft: 15, paddingRight: 9, color: colors.ink, fontFamily: textStyles.body.fontFamily, fontSize: 16, letterSpacing: 0 },
-  multiline: { minHeight: 104, textAlignVertical: "top" }
+  // A pasted backup has thousands of characters: they scroll here, not the page.
+  multiline: { minHeight: 104, maxHeight: 200, textAlignVertical: "top" }
 }));
