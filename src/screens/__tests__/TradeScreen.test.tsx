@@ -42,6 +42,8 @@ describe("TradeScreen", () => {
   const mockNotifyActivityChanged = jest.fn() as jest.Mock;
   let approved = false;
   let feeOnTransfer = false;
+  /** Two more tokens in a pool that shares none with the first. */
+  let separatePool = false;
   // Enough XIAN for the swaps below and their fee (12_002 chi supplied at 20 = 600.1 XIAN).
   let xianBalance = "1000";
 
@@ -50,6 +52,7 @@ describe("TradeScreen", () => {
     jest.useFakeTimers();
     approved = false;
     feeOnTransfer = false;
+    separatePool = false;
     xianBalance = "1000";
     mockLoadDexAvailability.mockImplementation(async () => null);
     mockSaveDexAvailability.mockImplementation(async () => undefined);
@@ -66,7 +69,12 @@ describe("TradeScreen", () => {
       const [contract, variable, keys = []] = args as [string, string, string[]?];
       const key = `${contract}.${variable}:${keys.join(":")}`;
       const values: Record<string, unknown> = {
-        "con_pairs.pairs_num:": 1,
+        "con_pairs.pairs_num:": separatePool ? 2 : 1,
+        "con_pairs.pairs:2:token0": "con_far",
+        "con_pairs.pairs:2:token1": "con_farther",
+        "con_pairs.pairs:2:reserve0": "100",
+        "con_pairs.pairs:2:reserve1": "200",
+        "con_pairs.pairs:2:totalSupply": "100",
         "con_pairs.pairs:1:token0": "currency",
         "con_pairs.pairs:1:token1": "con_wtt",
         "con_pairs.pairs:1:reserve0": "100",
@@ -76,7 +84,7 @@ describe("TradeScreen", () => {
         "con_pairs.pairs:1:creationTime": "2026-06-05",
         "currency.metadata:precision": 8,
         "con_wtt.metadata:precision": 8,
-        "currency.approvals:sender:con_dex": approved ? "10" : "0",
+        "currency.approvals:sender:con_dex": approved ? "2000" : "0",
         "con_wtt.approvals:sender:con_dex": "0",
         "con_dex.fee_on_transfer_tokens:currency": feeOnTransfer,
         "con_dex.fee_on_transfer_tokens:con_wtt": false,
@@ -88,7 +96,7 @@ describe("TradeScreen", () => {
       return {
       contract,
       name: contract === "currency" ? "Xian" : "Wallet Test Token",
-      symbol: contract === "currency" ? "XIAN" : "WTT",
+      symbol: { currency: "XIAN", con_wtt: "WTT" }[contract] ?? contract.toUpperCase(),
       logoUrl: null,
       logoSvg: null,
       };
@@ -173,6 +181,48 @@ describe("TradeScreen", () => {
       expect(screen.getByText("Your XIAN balance does not cover the network fee (600.1 XIAN).")).toBeTruthy()
     );
     expect(screen.queryByText("Swap summary")).toBeNull();
+  });
+
+  it("takes the fee out of Max when it pays with XIAN", async () => {
+    xianBalance = "605.5";
+    approved = true;
+    const screen = await render(<TradeScreen navigation={{ navigate: jest.fn() } as never} route={{} as never} />);
+    await screen.findByText("Enter amount");
+    await fireEvent.press(screen.getByText("Max"));
+    await fireEvent.press(await screen.findByText("Review swap"));
+    expect(await screen.findByText("Swap summary")).toBeTruthy();
+    expect(mockEstimateChi).toHaveBeenLastCalledWith(expect.objectContaining({
+      kwargs: expect.objectContaining({ amountIn: { __fixed__: "5.35" } })
+    }));
+  });
+
+  it("keeps Max at the whole balance when the approval's fee has lowered it", async () => {
+    xianBalance = "2000";
+    mockSendTransaction.mockImplementation(async () => {
+      approved = true;
+      xianBalance = "1599.9";
+      return { submitted: true, admission: "accepted", finalized: true, txHash: "APPROVE123" };
+    });
+    const screen = await render(<TradeScreen navigation={{ navigate: jest.fn() } as never} route={{} as never} />);
+    await screen.findByText("Enter amount");
+    await fireEvent.press(screen.getByText("Max"));
+    await fireEvent.press(await screen.findByText("Approve XIAN"));
+    await fireEvent.press(await screen.findByText("Review swap"));
+    expect(await screen.findByText("Swap summary")).toBeTruthy();
+    // 1599.9 less the fee of the swap, with one chi to spare.
+    expect(mockEstimateChi).toHaveBeenLastCalledWith(expect.objectContaining({
+      kwargs: expect.objectContaining({ amountIn: { __fixed__: "999.75" } })
+    }));
+  });
+
+  it("does not ask for an amount when no pool connects the tokens", async () => {
+    separatePool = true;
+    const screen = await render(<TradeScreen navigation={{ navigate: jest.fn() } as never} route={{} as never} />);
+    await screen.findByText("Enter amount");
+    expect(screen.getByLabelText("You receive: CON_FAR. Change")).toBeTruthy();
+    await fireEvent.changeText(screen.getAllByPlaceholderText("0.00")[0], "1");
+    expect(await screen.findByText("No route")).toBeTruthy();
+    expect(screen.queryByText("Enter amount")).toBeNull();
   });
 
   it("keeps the simulated swap function when market data refreshes during review", async () => {

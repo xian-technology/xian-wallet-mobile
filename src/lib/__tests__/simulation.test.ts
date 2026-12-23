@@ -1,6 +1,6 @@
 import { describe, expect, it } from "@jest/globals";
 
-import { simulationFailure } from "../simulation";
+import { SimulationFailedError, simulationFailure } from "../simulation";
 
 describe("simulationFailure", () => {
   it.each([
@@ -21,4 +21,13 @@ describe("simulationFailure", () => {
   ])("reports a failed simulation with %s", (_case, simulation, failure) => {
     expect(simulationFailure(simulation)).toBe(failure);
   });
+});
+
+it.each([
+  ["AssertionError('Too late.')", "Too late."],
+  ["out of chi", "out of chi"]
+])("says why %s would fail in the contract's own words", (failure, said) => {
+  const error = new SimulationFailedError({ estimated: 1, supply: 2 }, failure);
+  expect(error.message).toBe(`This transaction would fail: ${said}`);
+  expect(error.failure).toBe(failure);
 });

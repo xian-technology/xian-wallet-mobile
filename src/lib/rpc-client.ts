@@ -246,7 +246,16 @@ export class XianRpcClient {
     logoSvg: string | null;
   }> {
     this.assertTransportAllowed();
-    return this.client.getTokenMetadata(contract);
+    const metadata = await this.client.getTokenMetadata(contract);
+    if (!metadata.name && !metadata.symbol) await this.assertContractExists(contract);
+    return metadata;
+  }
+
+  /** The node answers a question about a contract it does not have with nothing, not with an error. */
+  private async assertContractExists(contract: string): Promise<void> {
+    if ((await this.client.getContractMethods(contract)).length === 0) {
+      throw new Error(`Module ${contract} not found`);
+    }
   }
 
   async getBalance(
@@ -272,6 +281,7 @@ export class XianRpcClient {
         };
       }
       if (result == null) {
+        await this.assertContractExists(contract);
         return {
           contract,
           balance: "0",

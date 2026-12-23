@@ -29,8 +29,7 @@ export function messageFromUnknown(value: unknown): string {
 
 export function isMissingContractError(value: unknown): boolean {
   const message = messageFromUnknown(value);
-  return /ImportError\(['"]Module\s+[^'"]+\s+not found['"]\)/i.test(message) ||
-    /Module\s+\S+\s+not found/i.test(message);
+  return /Module\s.+\snot found/is.test(message);
 }
 
 export function activeAssetNetworkState(

@@ -231,8 +231,20 @@ describe("SendScreen", () => {
   });
 
   // Execution reserves the fee from the XIAN balance first; sending the whole
-  // balance (MAX) cannot also pay it.
-  it("refuses a XIAN send that leaves no balance for the fee, naming the most it can send", async () => {
+  // balance cannot also pay it.
+  it("sends what is left after the fee with Max", async () => {
+    mockEstimateChi.mockImplementation(async () => ({ estimated: 12_000, supply: 12_002 }));
+    const screen = await render(<SendScreen navigation={{ navigate: jest.fn() } as never} route={{ params: { token: "currency" } } as never} />);
+    await fireEvent.changeText(screen.getByPlaceholderText("Wallet address"), "ab".repeat(32));
+    await fireEvent.press(screen.getByText("Max"));
+    await fireEvent.press(screen.getByText("Review"));
+    expect(await screen.findByText("9007199254741392.85 XIAN")).toBeTruthy();
+    expect(mockEstimateChi).toHaveBeenLastCalledWith(expect.objectContaining({
+      kwargs: { to: "ab".repeat(32), amount: { __fixed__: "9007199254741392.85" } }
+    }));
+  });
+
+  it("refuses a typed XIAN amount that leaves no balance for the fee, naming the most it can send", async () => {
     // The wallet supplies the estimate plus the SDK margin; the reservation is on the supply.
     mockEstimateChi.mockImplementation(async () => ({ estimated: 12_000, supply: 12_002 }));
     const navigation = { navigate: jest.fn() } as unknown as React.ComponentProps<typeof SendScreen>["navigation"];
@@ -240,7 +252,7 @@ describe("SendScreen", () => {
     const screen = await render(<SendScreen navigation={navigation} route={route} />);
 
     await fireEvent.changeText(screen.getByPlaceholderText("Wallet address"), "ab".repeat(32));
-    await fireEvent.press(screen.getByText("Max"));
+    await fireEvent.changeText(screen.getByLabelText("Amount"), "9007199254741993");
     await fireEvent.press(screen.getByText("Review"));
 
     await waitFor(() =>

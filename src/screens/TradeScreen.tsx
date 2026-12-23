@@ -2,13 +2,13 @@ import { fixedUnits } from "@xian-tech/dex";
 import { fixed } from "@xian-tech/client";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Animated, Keyboard, Pressable, TextInput, View } from "react-native";
-import { Feather } from "@expo/vector-icons";
 
 import { Banner, Statement, type Tone } from "../components/Banner";
 import { Button } from "../components/Button";
 import { Card, Fact } from "../components/Card";
 import { Choices } from "../components/Choices";
 import { Disclosure } from "../components/Disclosure";
+import { Icon } from "../components/Icon";
 import { usePressScale } from "../components/motion";
 import { ReviewActions } from "../components/ReviewActions";
 import { Group, Row } from "../components/Row";
@@ -40,7 +40,7 @@ import {
   type WalletDexTokenInfo,
 } from "../lib/dex";
 import { chiToSupply, type ChiEstimate, type SendOutcome } from "../lib/rpc-client";
-import { NATIVE_TOKEN_CONTRACT, nativeShortfallMessage, nativeSpendShortfall } from "../lib/native-fee";
+import { NATIVE_TOKEN_CONTRACT, estimateSpend, nativeShortfallMessage } from "../lib/native-fee";
 import { useWallet } from "../lib/wallet-context";
 import {
   loadDexAvailability,
@@ -54,6 +54,7 @@ import {
   transactionSucceeded,
 } from "../lib/transaction-notifications";
 import { errorTap, lightTap, successTap } from "../lib/haptics";
+import { useAmount } from "../lib/use-amount";
 import type { RootStackScreenProps } from "../navigation/types";
 
 type Step = "draft" | "review" | "approving" | "swapping";
@@ -144,7 +145,6 @@ export function TradeScreen({ navigation }: RootStackScreenProps<"Trade">) {
   const [snapshotError, setSnapshotError] = useState<string | null>(null);
   const [fromToken, setFromToken] = useState("currency");
   const [toToken, setToToken] = useState("");
-  const [amount, setAmount] = useState("");
   const [slippageBps, setSlippageBps] = useState(DEFAULT_SLIPPAGE_BPS);
   const [deadlineMinutes, setDeadlineMinutes] = useState(DEFAULT_DEADLINE_MINUTES);
   const [pickerKind, setPickerKind] = useState<PickerKind | null>(null);
@@ -212,28 +212,11 @@ export function TradeScreen({ navigation }: RootStackScreenProps<"Trade">) {
     }
   }, [fromToken, toToken, tokens]);
 
-  const quoteState = useMemo(() => {
-    if (!snapshot?.available) {
-      return { quote: null as DexQuote | null, error: null as string | null };
-    }
-    const parsed = runtimeFixedFromString(amount);
-    if (!parsed || parsed.__fixed__ === "0") {
-      return { quote: null, error: null };
-    }
-    if (!fromToken || !toToken) {
-      return { quote: null, error: "Select both tokens." };
-    }
-    if (fromToken === toToken) {
-      return { quote: null, error: "Tokens must differ." };
-    }
-    const quote = buildDexQuote(snapshot, fromToken, toToken, parsed.__fixed__);
-    return quote
-      ? { quote, error: null }
-      : { quote: null, error: "No route exists between these tokens." };
-  }, [amount, fromToken, snapshot, toToken]);
+  const from = tokenByContract(snapshot, fromToken);
+  const { amount, isMax, setAmount, takeAll } = useAmount(from?.balance ?? "0");
+  const quoteState = useMemo(() => quoteFor(snapshot, fromToken, toToken, amount), [amount, fromToken, snapshot, toToken]);
 
   const isTracked = (token: WalletDexTokenInfo | null) => state.watchedAssets.some(({ contract }) => contract === token?.contract);
-  const from = tokenByContract(snapshot, fromToken);
   const to = tokenByContract(snapshot, toToken);
   const blocked = snapshot && quoteState.quote
     ? blockedIntermediateToken(snapshot, quoteState.quote)
@@ -253,7 +236,7 @@ export function TradeScreen({ navigation }: RootStackScreenProps<"Trade">) {
 
   const handleMax = () => {
     lightTap();
-    setAmount(from ? String(from.balance) : "0");
+    takeAll();
     setReviewedSwap(null);
     setApprovalNotice(null);
   };
@@ -336,7 +319,7 @@ export function TradeScreen({ navigation }: RootStackScreenProps<"Trade">) {
     }
   };
 
-  const handleReview = async () => {
+  const handleReview = async (wanted = amount, canLower = isMax): Promise<void> => {
     const context = review.capture();
     if (!snapshot?.available) {
       await refreshSnapshot(true);
@@ -345,9 +328,9 @@ export function TradeScreen({ navigation }: RootStackScreenProps<"Trade">) {
       setError(snapshotError ?? "DEX market data is not loaded.");
       return;
     }
-    const quote = quoteState.quote;
+    const { quote, error: quoteError } = quoteFor(snapshot, fromToken, toToken, wanted);
     if (!quote) {
-      setError(quoteState.error ?? "Enter a valid trade amount.");
+      setError(quoteError ?? "Enter a valid trade amount.");
       return;
     }
     if (from && fixedUnits(from.balance) < fixedUnits(quote.amountIn)) {
@@ -368,23 +351,21 @@ export function TradeScreen({ navigation }: RootStackScreenProps<"Trade">) {
     const kwargs = buildSwapKwargs(quote);
     setError(null);
     try {
-      const [nextEstimate, nextChiRate] = await Promise.all([
-        rpc.estimateChi({
+      const { estimate, chiRate, shortfall } = await estimateSpend({
+        balance: from?.contract === NATIVE_TOKEN_CONTRACT ? from.balance : null,
+        amount: quote.amountIn,
+        estimate: (value) => rpc.estimateChi({
           sender: state.publicKey!,
           contract: DEX_ROUTER,
           function: fn,
-          kwargs,
+          kwargs: value === quote.amountIn ? kwargs : buildSwapKwargs(quoteFor(snapshot, fromToken, toToken, value).quote!),
         }),
-        rpc.getChiRate(),
-      ]);
-      const shortfall = from?.contract === NATIVE_TOKEN_CONTRACT
-        ? nativeSpendShortfall({
-            balance: from.balance,
-            amount: quote.amountIn,
-            chi: nextEstimate.supply,
-            chiRate: nextChiRate,
-          })
-        : null;
+        chiRate: rpc.getChiRate(),
+      });
+      if (shortfall && canLower && shortfall.max !== "0") {
+        setAmount(shortfall.max);
+        return await handleReview(shortfall.max, false);
+      }
       if (shortfall) {
         setError(nativeShortfallMessage(shortfall));
         return;
@@ -392,7 +373,7 @@ export function TradeScreen({ navigation }: RootStackScreenProps<"Trade">) {
       if (!review.confirm(context)) return;
       setReviewedSwap({
         snapshot, fromToken, toToken, quote, function: fn, kwargs,
-        estimate: nextEstimate, chiRate: nextChiRate,
+        estimate, chiRate,
       });
       lightTap();
       setStep("review");
@@ -527,7 +508,7 @@ export function TradeScreen({ navigation }: RootStackScreenProps<"Trade">) {
     : tokens.length < 2
       ? "No swap tokens"
       : !quote
-        ? "Enter amount"
+        ? quoteState.error ? "No route" : "Enter amount"
         : insufficient
           ? `Not enough ${tokenSymbol(from)}`
           : blocked
@@ -557,7 +538,7 @@ export function TradeScreen({ navigation }: RootStackScreenProps<"Trade">) {
         <Button
           title={primaryLabel}
           variant={needsApproval && !insufficient && !blocked ? "sign" : "primary"}
-          onPress={needsApproval ? handleApprove : handleReview}
+          onPress={() => void (needsApproval ? handleApprove() : handleReview())}
           loading={snapshotLoading}
           disabled={snapshotLoading || (!canReview && !needsApproval)}
         />
@@ -642,6 +623,27 @@ export function TradeScreen({ navigation }: RootStackScreenProps<"Trade">) {
   );
 }
 
+/** The quote for an amount as typed: none, and no error, while there is nothing to quote. */
+function quoteFor(
+  snapshot: WalletDexSnapshot | null,
+  fromToken: string,
+  toToken: string,
+  amount: string
+): { quote: DexQuote | null; error: string | null } {
+  const parsed = runtimeFixedFromString(amount);
+  if (!snapshot?.available || !parsed || parsed.__fixed__ === "0") {
+    return { quote: null, error: null };
+  }
+  if (!fromToken || !toToken) {
+    return { quote: null, error: "Select both tokens." };
+  }
+  if (fromToken === toToken) {
+    return { quote: null, error: "Tokens must differ." };
+  }
+  const quote = buildDexQuote(snapshot, fromToken, toToken, parsed.__fixed__);
+  return { quote, error: quote ? null : "No pool swaps this amount between these tokens." };
+}
+
 const HIGH_IMPACT = 5;
 const NOTABLE_IMPACT = 1.5;
 
@@ -667,7 +669,7 @@ function TokenPair({ from, to }: { from: WalletDexTokenInfo | null; to: WalletDe
   return (
     <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
       {from && <DexTokenAvatar token={from} tracked={false} size={44} />}
-      <Feather name="arrow-right" size={18} color={colors.muted} />
+      <Icon name="arrow-right" size={18} color={colors.muted} />
       {to && <DexTokenAvatar token={to} tracked={false} size={44} />}
     </View>
   );
@@ -688,7 +690,7 @@ function FlipButton({ onPress }: { onPress: () => void }) {
           onPressOut={press.onPressOut}
           style={styles.flip}
         >
-          <Feather name="repeat" size={17} color={colors.ink} style={{ transform: [{ rotate: "90deg" }] }} />
+          <Icon name="repeat" size={17} color={colors.ink} style={{ transform: [{ rotate: "90deg" }] }} />
         </Pressable>
       </Animated.View>
     </View>
@@ -714,7 +716,8 @@ function TradeSide({ label, token, tracked, amount, onAmountChange, onMax, onSel
   return (
     <View style={[styles.side, onAmountChange && styles.sideEditable]}>
       <View style={styles.sideHead}>
-        <Txt kind="label" tone="muted">{label}</Txt>
+        {/* Android cuts the last word of a label that has only the room it asked for. */}
+        <Txt kind="label" tone="muted" style={{ flex: 1 }}>{label}</Txt>
         {token && <Txt kind="note" tone="muted" numberOfLines={1}>{`${formatTradeNumber(token.balance)} available`}</Txt>}
       </View>
       <View style={styles.sideBody}>
@@ -734,7 +737,7 @@ function TradeSide({ label, token, tracked, amount, onAmountChange, onMax, onSel
         <Pressable accessibilityRole="button" accessibilityLabel={`${label}: ${symbol}. Change`} onPress={onSelectToken} style={styles.token}>
           {token && <DexTokenAvatar token={token} tracked={tracked} size={26} />}
           <Txt kind="title" numberOfLines={1} style={{ maxWidth: 90 }}>{symbol}</Txt>
-          <Feather name="chevron-down" size={15} color={colors.muted} />
+          <Icon name="chevron-down" size={15} color={colors.muted} />
         </Pressable>
       </View>
       {token && <Txt kind="mono" tone="muted" numberOfLines={1} style={{ fontSize: 11.5 }}>{token.contract}</Txt>}

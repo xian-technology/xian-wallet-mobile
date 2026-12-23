@@ -58,6 +58,33 @@ describe("chiToSupply", () => {
   });
 });
 
+// A node answers a question about a contract it does not have with nothing.
+describe("a contract the network does not have", () => {
+  const rpc = new XianRpcClient("http://127.0.0.1:26657");
+  const nameless = { name: null, symbol: null, logoUrl: null, logoSvg: null };
+  beforeEach(() => {
+    mockGetBalance.mockImplementation(async () => null);
+    mockGetTokenMetadata.mockImplementation(async () => nameless);
+  });
+
+  it("has no balance and is no token", async () => {
+    mockGetContractMethods.mockImplementation(async () => []);
+    await expect(rpc.getBalanceResult("me", "con_nope")).resolves.toMatchObject({ balance: null, status: "not_found" });
+    await expect(rpc.getTokenMetadata("con_nope")).rejects.toThrow("Module con_nope not found");
+  });
+
+  it("differs from one that has said nothing about itself", async () => {
+    mockGetContractMethods.mockImplementation(async () => [{ name: "transfer", arguments: [] }]);
+    await expect(rpc.getBalanceResult("me", "con_plain")).resolves.toEqual({ contract: "con_plain", balance: "0", status: "available" });
+    await expect(rpc.getTokenMetadata("con_plain")).resolves.toEqual(nameless);
+  });
+
+  it("is not what an unreachable network has", async () => {
+    mockGetContractMethods.mockImplementation(async () => { throw new Error("offline"); });
+    await expect(rpc.getBalanceResult("me", "con_rose")).resolves.toMatchObject({ balance: null, status: "unknown" });
+  });
+});
+
 describe("XianRpcClient", () => {
   const originalFetch = global.fetch;
 
@@ -173,7 +200,7 @@ describe("XianRpcClient", () => {
 
     expect(failure).toBeInstanceOf(SimulationFailedError);
     expect(failure).toMatchObject({
-      message: "This transaction would fail: AssertionError('Not enough coins to send.')",
+      message: "This transaction would fail: Not enough coins to send.",
       estimated: 130,
       supply: 132,
       failure: "AssertionError('Not enough coins to send.')"
@@ -186,7 +213,7 @@ describe("XianRpcClient", () => {
     const client = new XianRpcClient("http://127.0.0.1:26657", { expectedChainId: "xian-expected" });
     mockGetChainId.mockImplementation(async () => "xian-local");
     const call = { sender: "a".repeat(64), contract: "currency", function: "transfer", kwargs: {} };
-    const mismatch = "the network RPC serves chain xian-local, not the configured xian-expected; refusing to sign";
+    const mismatch = "This node runs chain xian-local, but the network is set to xian-expected. Nothing was signed.";
 
     await expect(client.signingChainId()).rejects.toThrow(mismatch);
     await expect(client.buildTransaction(call)).rejects.toThrow(mismatch);
@@ -209,7 +236,7 @@ describe("XianRpcClient", () => {
     await expect(client.sendCall({
       privateKey: "11".repeat(32), chainId: "another-chain",
       contract: "currency", function: "transfer", kwargs: {}, chi: 500
-    })).rejects.toThrow("not the configured another-chain");
+    })).rejects.toThrow("set to another-chain");
     expect(mockSendTx).not.toHaveBeenCalled();
   });
 

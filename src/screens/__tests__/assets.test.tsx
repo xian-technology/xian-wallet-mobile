@@ -43,7 +43,7 @@ function wallet(state: object = {}, prefs: object = {}) {
       watchedAssets: [xian, rose], assetNetworkStates: {}, assetBalances: { currency: "1234.5", con_rose: "7" }, balancesLoading: false, ...state
     },
     prefs: { phraseUnsaved: false, quickActionsPosition: "top", hideQuickActionLabels: false, ...prefs },
-    controller: { switchAccount }, rpc, refresh, refreshBalances, showToast
+    controller: { switchAccount }, rpc, networkStatus: "ready", checkNetwork: async () => "ready", refresh, refreshBalances, showToast
   });
 }
 
@@ -55,6 +55,17 @@ beforeEach(() => {
   mockLoadDexAvailability.mockResolvedValue(null);
   mockLoadDexSnapshot.mockResolvedValue({ available: false, reason: "No DEX here." });
   wallet();
+});
+
+it.each([
+  ["unreachable", "The network cannot be reached"],
+  ["mismatch", "This node runs a different chain"]
+])("Home warns of a network that is %s, and leads to the networks", async (networkStatus, title) => {
+  wallet();
+  mockUseWallet.mockReturnValue({ ...mockUseWallet(), networkStatus });
+  const screen = await render(<HomeScreen navigation={navigation} route={{} as never} />);
+  await fireEvent.press(screen.getByText(title));
+  expect(mockNavigate).toHaveBeenCalledWith("Networks");
 });
 
 describe("home", () => {

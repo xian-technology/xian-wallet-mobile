@@ -15,6 +15,11 @@ export function simulationFailure(simulation: unknown): string | undefined {
   return typeof result === "string" ? result : JSON.stringify(result ?? "unknown failure");
 }
 
+/** What a contract says when it refuses, without the Python around it: AssertionError('Too late.') */
+function refusalText(failure: string): string {
+  return /^\w+\((['"])(.+)\1,?\)$/s.exec(failure)?.[2] ?? failure;
+}
+
 /** An estimate whose simulation fails: its chi (estimated and to supply) and the failure. */
 export class SimulationFailedError extends Error {
   readonly estimated: number;
@@ -24,7 +29,7 @@ export class SimulationFailedError extends Error {
     estimate: { estimated: number; supply: number },
     readonly failure: string
   ) {
-    super(`This transaction would fail: ${failure}`);
+    super(`This transaction would fail: ${refusalText(failure)}`);
     this.name = "SimulationFailedError";
     this.estimated = estimate.estimated;
     this.supply = estimate.supply;

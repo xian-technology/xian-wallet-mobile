@@ -55,11 +55,19 @@ function wrappedNumber(value: unknown): string | null {
   return typeof bigInt === "string" ? bigInt : null;
 }
 
+/** A contract's own encoding of a moment, in UTC: year, month, day, hour, minute, second, microsecond. */
+function contractTime(value: object): string | null {
+  const parts = (value as Record<string, unknown>).__time__;
+  if (!Array.isArray(parts) || !parts.every(Number.isInteger)) return null;
+  const [year = 0, month = 1, day = 1, hour = 0, minute = 0, second = 0] = parts as number[];
+  return new Date(Date.UTC(year, month - 1, day, hour, minute, second)).toLocaleString();
+}
+
 export function formatArgument(value: unknown): string {
   if (value === null || value === undefined) return "—";
   if (typeof value !== "object") return String(value);
   try {
-    return wrappedNumber(value) ?? JSON.stringify(value);
+    return wrappedNumber(value) ?? contractTime(value) ?? JSON.stringify(value);
   } catch {
     return String(value);
   }
@@ -97,8 +105,11 @@ const transferTo = (preposition: string) => (tx: TxHistoryRecord, kwargs: Kwargs
   return amount ? `${amount}${to ? ` ${preposition} ${shortHash(to, 6, 4)}` : ""}` : "";
 };
 
-const swapped = (_tx: TxHistoryRecord, kwargs: Kwargs): string =>
-  `${formatAmount(kwargs.amountIn) ?? ""} ${tokenName(text(kwargs.src))}`.trim();
+/** The DEX names the pools a swap passes, by number; the call does not name the token that comes out. */
+const routeOf = (kwargs: Kwargs): string =>
+  Array.isArray(kwargs.path) ? kwargs.path.map((pool) => `Pool ${formatArgument(pool)}`).join(" → ") : "";
+
+const amountIn = (kwargs: Kwargs): string => `${formatAmount(kwargs.amountIn) ?? ""} ${tokenName(text(kwargs.src))}`.trim();
 
 const pair = (_tx: TxHistoryRecord, kwargs: Kwargs): string =>
   text(kwargs.tokenA) && text(kwargs.tokenB) ? `${tokenName(text(kwargs.tokenA))} / ${tokenName(text(kwargs.tokenB))}` : "";
@@ -130,16 +141,13 @@ const transfer: CategoryView = {
 };
 
 const swap: CategoryView = {
-  subtitle: swapped,
-  facts: (tx, kwargs) => {
-    const path = Array.isArray(kwargs.path) ? kwargs.path.map(text).filter(Boolean).map(tokenName) : [];
-    return [
-      { label: "Amount in", value: swapped(tx, kwargs) },
-      { label: "Least received", value: formatAmount(kwargs.amountOutMin) },
-      { label: "Route", value: path.length > 0 ? [tokenName(text(kwargs.src)), ...path].filter(Boolean).join(" → ") : null },
-      { label: "Recipient", value: text(kwargs.to), mono: true }
-    ];
-  },
+  subtitle: (_tx, kwargs) => amountIn(kwargs),
+  facts: (_tx, kwargs) => [
+    { label: "Amount in", value: amountIn(kwargs) },
+    { label: "Least received", value: formatAmount(kwargs.amountOutMin) },
+    { label: "Route", value: routeOf(kwargs) },
+    { label: "Recipient", value: text(kwargs.to), mono: true }
+  ],
   args: ["amountIn", "amountOutMin", "src", "path", "to"]
 };
 
@@ -166,8 +174,6 @@ const VIEWS: Record<TxCategory, CategoryView> = {
     ],
     args: ["amount", "to"]
   },
-  buy: swap,
-  sell: swap,
   swap,
   add_liquidity: pool(["amountADesired", "amountBDesired", "amountA", "amountB", "feeBps"]),
   remove_liquidity: pool(["liquidity"]),

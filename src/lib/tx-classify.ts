@@ -3,8 +3,6 @@ import type { TxHistoryPayload, TxHistoryRecord } from "./rpc-client";
 export type TxCategory =
   | "send"
   | "receive"
-  | "buy"
-  | "sell"
   | "swap"
   | "add_liquidity"
   | "remove_liquidity"
@@ -20,8 +18,6 @@ export interface TxClassification {
   icon:
     | "arrow-up-right"
     | "arrow-down-left"
-    | "trending-up"
-    | "trending-down"
     | "repeat"
     | "plus-square"
     | "minus-square"
@@ -75,15 +71,6 @@ export function classifyTx(tx: TxHistoryRecord): TxClassification {
       return { category: "remove_liquidity", label: "Remove liquidity", icon: "minus-square" };
     }
     if (fn.startsWith("swap")) {
-      const src = typeof kwargs.src === "string" ? (kwargs.src as string) : null;
-      const path = Array.isArray(kwargs.path) ? (kwargs.path as unknown[]) : null;
-      const last = path && path.length > 0 ? path[path.length - 1] : null;
-      if (src === "currency") {
-        return { category: "buy", label: "Buy", icon: "trending-up" };
-      }
-      if (typeof last === "string" && last === "currency") {
-        return { category: "sell", label: "Sell", icon: "trending-down" };
-      }
       return { category: "swap", label: "Swap", icon: "repeat" };
     }
   }

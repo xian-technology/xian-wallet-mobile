@@ -1,12 +1,12 @@
 import React, { useEffect, useState } from "react";
 import { Keyboard, Pressable, View } from "react-native";
-import { Feather } from "@expo/vector-icons";
 import { normalizeXianRecipient } from "@xian-tech/client";
 import { shortAddress } from "../components/Address";
 import { AppDialog } from "../components/AppDialog";
 import { Banner, Empty, Statement } from "../components/Banner";
 import { Button, IconButton } from "../components/Button";
 import { Card, Fact } from "../components/Card";
+import { Icon } from "../components/Icon";
 import { CODE_INPUT, Input } from "../components/Input";
 import { ReviewActions } from "../components/ReviewActions";
 import { Group, Row } from "../components/Row";
@@ -18,7 +18,7 @@ import { Txt } from "../components/Txt";
 import { formatBalance } from "../lib/format";
 import { formatFee } from "../lib/unused-chi";
 import { chiToSupply, type ChiEstimate, type SendOutcome } from "../lib/rpc-client";
-import { NATIVE_TOKEN_CONTRACT, nativeShortfallMessage, nativeSpendShortfall } from "../lib/native-fee";
+import { NATIVE_TOKEN_CONTRACT, estimateSpend, nativeShortfallMessage } from "../lib/native-fee";
 import { useWallet } from "../lib/wallet-context";
 import { useTransactionReview } from "../lib/transaction-review";
 import { assetSubline, assetSymbol, visibleAssetsForActiveNetwork } from "../lib/assets";
@@ -35,6 +35,7 @@ import {
   transactionFailed,
   transactionSucceeded,
 } from "../lib/transaction-notifications";
+import { useAmount } from "../lib/use-amount";
 import type { RootStackScreenProps } from "../navigation/types";
 import { fonts, themed, useColors } from "../theme";
 
@@ -55,7 +56,6 @@ export function SendScreen({ navigation, route }: RootStackScreenProps<"Send">) 
   const [selectedToken, setSelectedToken] = useState(route.params?.token ?? "currency");
   const [showTokenPicker, setShowTokenPicker] = useState(false);
   const [to, setTo] = useState("");
-  const [amount, setAmount] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [estimating, setEstimating] = useState(false);
   const [showContacts, setShowContacts] = useState(false);
@@ -74,36 +74,35 @@ export function SendScreen({ navigation, route }: RootStackScreenProps<"Send">) 
   const tokenAsset = state.watchedAssets.find((a) => a.contract === activeToken);
   const tokenSymbol = assetSymbol(tokenAsset ?? { contract: activeToken });
   const tokenBal = state.assetBalances[activeToken] ?? "0";
+  const { amount, isMax, setAmount, takeAll } = useAmount(tokenBal === "null" ? "0" : tokenBal);
 
-  const handleMax = () => { lightTap(); setAmount(tokenBal && tokenBal !== "null" ? tokenBal : "0"); };
+  const handleMax = () => { lightTap(); takeAll(); };
 
-  const startReview = async (trimmedTo: string) => {
+  const startReview = async (trimmedTo: string, wanted = amount, canLower = isMax): Promise<void> => {
     const context = review.capture();
-    const parsedAmount = parseAmountInput(amount);
+    const parsedAmount = parseAmountInput(wanted);
     if (parsedAmount == null) { setError("Enter a valid amount."); return; }
-    const call: ReviewedTransfer["call"] = {
+    const transferOf = (value: RuntimeNumeric): ReviewedTransfer["call"] => ({
       contract: activeToken,
       function: "transfer",
-      kwargs: { to: trimmedTo, amount: parsedAmount }
-    };
+      kwargs: { to: trimmedTo, amount: value }
+    });
     setError(null); setEstimating(true);
     try {
-      const [est, rate] = await Promise.all([
-        rpc.estimateChi({ sender: state.publicKey!, ...call }),
-        rpc.getChiRate(),
-      ]);
-      const shortfall = call.contract === NATIVE_TOKEN_CONTRACT
-        ? nativeSpendShortfall({
-            balance: state.assetBalances[NATIVE_TOKEN_CONTRACT],
-            amount: formatRuntimeInput(parsedAmount),
-            chi: est.supply,
-            chiRate: rate,
-          })
-        : null;
+      const { estimate, chiRate, shortfall } = await estimateSpend({
+        balance: activeToken === NATIVE_TOKEN_CONTRACT ? state.assetBalances[NATIVE_TOKEN_CONTRACT] : null,
+        amount: formatRuntimeInput(parsedAmount),
+        estimate: (value) => rpc.estimateChi({ sender: state.publicKey!, ...transferOf(parseAmountInput(value)!) }),
+        chiRate: rpc.getChiRate(),
+      });
+      if (shortfall && canLower && shortfall.max !== "0") {
+        setAmount(shortfall.max);
+        return await startReview(trimmedTo, shortfall.max, false);
+      }
       if (shortfall) { setError(nativeShortfallMessage(shortfall)); return; }
       if (!review.confirm(context)) return;
       lightTap();
-      setStep({ phase: "review", transfer: { call, tokenSymbol, estimate: est, chiRate: rate } });
+      setStep({ phase: "review", transfer: { call: transferOf(parsedAmount), tokenSymbol, estimate, chiRate } });
     } catch (e) { setError(e instanceof Error ? e.message : "Estimation failed"); }
     finally { setEstimating(false); }
   };
@@ -230,7 +229,7 @@ export function SendScreen({ navigation, route }: RootStackScreenProps<"Send">) 
             <Txt kind="title" numberOfLines={1}>{tokenSymbol}</Txt>
             <Txt kind="note" tone="muted" numberOfLines={1}>{`${formatBalance(tokenBal, 8)} available`}</Txt>
           </View>
-          <Feather name="chevron-down" size={18} color={colors.muted} />
+          <Icon name="chevron-down" size={18} color={colors.muted} />
         </Pressable>
       </View>
 
