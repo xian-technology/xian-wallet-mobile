@@ -6,8 +6,8 @@ import {
   PanResponder,
   type LayoutChangeEvent,
 } from "react-native";
-import { Feather } from "@expo/vector-icons";
 import { PAPER, useColors } from "../theme";
+import { Icon } from "./Icon";
 import { Txt } from "./Txt";
 
 const SWIPE_THRESHOLD = 80;
@@ -100,12 +100,12 @@ export function SwipeableRow({ children, onSwipeLeft, onSwipeRight }: SwipeableR
   return (
     <View style={styles.container} onLayout={handleLayout}>
       <Animated.View {...UNSEEN} style={[styles.behind, { justifyContent: "flex-end", backgroundColor: colors.ink, opacity: leftOpacity }]}>
-        <Feather name="arrow-up" size={18} color={colors.bg} />
+        <Icon name="arrow-up" size={18} color={colors.bg} />
         <Txt kind="label" tone="bg">Send</Txt>
       </Animated.View>
       <Animated.View {...UNSEEN} style={[styles.behind, { backgroundColor: colors.muted, opacity: rightOpacity }]}>
         <Txt kind="label" style={{ color: PAPER }}>Hide</Txt>
-        <Feather name="eye-off" size={18} color={PAPER} />
+        <Icon name="eye-off" size={18} color={PAPER} />
       </Animated.View>
 
       {/* Foreground row */}

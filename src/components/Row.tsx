@@ -1,21 +1,20 @@
 import React from "react";
 import { Pressable, View } from "react-native";
-import { Feather } from "@expo/vector-icons";
 import { lightTap } from "../lib/haptics";
 import { RADIUS, themed, useColors, type Colors } from "../theme";
-import type { FeatherName } from "./Button";
+import { Icon, type IconName } from "./Icon";
 import { Toggle } from "./Toggle";
 import { Txt } from "./Txt";
 
 export function RowIcon({ name, tone = "ink2", background = "sunken" }: {
-  name: FeatherName;
+  name: IconName;
   tone?: keyof Colors;
   background?: keyof Colors;
 }) {
   const colors = useColors();
   return (
     <View style={{ width: 36, height: 36, borderRadius: 11, alignItems: "center", justifyContent: "center", backgroundColor: colors[background] }}>
-      <Feather name={name} size={17} color={colors[tone]} />
+      <Icon name={name} size={17} color={colors[tone]} />
     </View>
   );
 }
@@ -26,7 +25,7 @@ export interface RowProps {
   noteMono?: boolean;
   /** Lines the note may take; an address that matters is shown in full. */
   noteLines?: number;
-  icon?: FeatherName;
+  icon?: IconName;
   lead?: React.ReactNode;
   value?: string;
   /** Said in the warning colour in place of the value. */
@@ -42,7 +41,7 @@ export interface RowProps {
   onLongPress?: () => void;
 }
 
-const LEADS: Record<NonNullable<RowProps["leads"]>, FeatherName> = { in: "chevron-right", out: "external-link" };
+const LEADS: Record<NonNullable<RowProps["leads"]>, IconName> = { in: "chevron-right", out: "external-link" };
 
 /** One line of a list: every list in the wallet is made of these. */
 export function Row({
@@ -60,8 +59,8 @@ export function Row({
       </View>
       {side ? <Txt kind="note" tone={attention ? "warning" : "muted"} numberOfLines={1} style={styles.value}>{side}</Txt> : null}
       {end}
-      {selected && <Feather name="check" size={19} color={colors.seal} />}
-      {leads && <Feather name={LEADS[leads]} size={leads === "in" ? 18 : 15} color={colors.muted} />}
+      {selected && <Icon name="check" size={19} color={colors.seal} />}
+      {leads && <Icon name={LEADS[leads]} size={leads === "in" ? 18 : 15} color={colors.muted} />}
     </>
   );
   if (!onPress) {

@@ -53,7 +53,7 @@ function SecretPage({ warning, submit, reveal, children, doneTitle, onDone }: Se
 
   if (secret === null) {
     return (
-      <Screen footer={<Button title={submit} loading={busy} disabled={!password} onPress={() => void show()} />}>
+      <Screen footer={<Button title={submit} keepsKeyboard loading={busy} disabled={!password} onPress={() => void show()} />}>
         <Banner tone="warning">{warning}</Banner>
         <Input label="Password" secureTextEntry autoFocus value={password} onChangeText={setPassword} onSubmitEditing={() => void show()} />
         {wrong && <Banner tone="danger">That password is not right.</Banner>}

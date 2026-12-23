@@ -1,5 +1,5 @@
 import React from "react";
-import { KeyboardAvoidingView, Platform, ScrollView, View, type RefreshControlProps } from "react-native";
+import { KeyboardAvoidingView, ScrollView, View, type RefreshControlProps } from "react-native";
 import { BottomTabBarHeightContext } from "@react-navigation/bottom-tabs";
 import { HeaderHeightContext } from "@react-navigation/elements";
 import { SafeAreaInsetsContext, type EdgeInsets } from "react-native-safe-area-context";
@@ -32,7 +32,7 @@ export function Screen({ children, footer, refreshControl, scrollEnabled, scroll
   // A tab bar already keeps the page clear of the system's gesture bar.
   const bottom = tabBarHeight > 0 ? 0 : insets.bottom;
   return (
-    <KeyboardAvoidingView style={styles.screen} behavior={Platform.OS === "ios" ? "padding" : undefined} keyboardVerticalOffset={headerHeight}>
+    <KeyboardAvoidingView style={styles.screen} behavior="padding" keyboardVerticalOffset={headerHeight}>
       <ScrollView
         ref={scrollRef}
         contentContainerStyle={[styles.content, { paddingBottom: footer ? GUTTER : GUTTER + bottom }]}

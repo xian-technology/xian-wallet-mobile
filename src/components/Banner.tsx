@@ -1,13 +1,12 @@
 import React from "react";
 import { View } from "react-native";
-import { Feather } from "@expo/vector-icons";
 import { RADIUS, useColors } from "../theme";
-import type { FeatherName } from "./Button";
+import { Icon, type IconName } from "./Icon";
 import { Txt } from "./Txt";
 
 export type Tone = "ok" | "warning" | "danger" | "muted";
 
-const ICONS: Record<Tone, FeatherName> = {
+const ICONS: Record<Tone, IconName> = {
   ok: "check-circle",
   warning: "alert-triangle",
   danger: "alert-circle",
@@ -22,7 +21,7 @@ export function Banner({ tone, children, action, testID }: { tone: Tone; childre
   return (
     <View testID={testID} style={{ gap: 12, padding: 14, borderRadius: RADIUS, borderCurve: "continuous", backgroundColor: colors[BACKGROUNDS[tone]] }}>
       <View style={{ flexDirection: "row", gap: 10 }}>
-        <Feather name={ICONS[tone]} size={16} color={colors[tone]} style={{ marginTop: 1 }} />
+        <Icon name={ICONS[tone]} size={16} color={colors[tone]} style={{ marginTop: 1 }} />
         <Txt
           kind="note"
           accessibilityRole={tone === "muted" ? undefined : "alert"}
@@ -48,12 +47,12 @@ export function Pill({ tone, children }: { tone: Tone; children: string }) {
 }
 
 /** What a list shows when it has nothing to show, and what would fill it. */
-export function Empty({ icon, title, children }: { icon: FeatherName; title: string; children: string }) {
+export function Empty({ icon, title, children }: { icon: IconName; title: string; children: string }) {
   const colors = useColors();
   return (
     <View style={{ alignItems: "center", gap: 8, paddingVertical: 36, paddingHorizontal: 24 }}>
       <View style={{ width: 52, height: 52, borderRadius: 26, marginBottom: 6, alignItems: "center", justifyContent: "center", backgroundColor: colors.sunken }}>
-        <Feather name={icon} size={22} color={colors.muted} />
+        <Icon name={icon} size={22} color={colors.muted} />
       </View>
       <Txt kind="title" center>{title}</Txt>
       <Txt kind="note" tone="muted" center>{children}</Txt>

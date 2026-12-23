@@ -1,7 +1,7 @@
 import React from "react";
 import { Pressable, View } from "react-native";
-import { Feather } from "@expo/vector-icons";
 import { themed, useColors } from "../theme";
+import { Icon } from "./Icon";
 import { AccountSeal } from "./Seal";
 import { Txt } from "./Txt";
 
@@ -29,7 +29,7 @@ export function AddressChip({ address, onPress }: { address: string; onPress?: (
     <Pressable accessibilityRole={onPress ? "button" : undefined} accessibilityLabel={onPress && "Show my address"} disabled={!onPress} onPress={onPress} style={styles.chip}>
       <AccountSeal address={address} size={22} />
       <Txt kind="mono" tone="ink2">{shortAddress(address)}</Txt>
-      {onPress && <Feather name="maximize" size={13} color={muted} />}
+      {onPress && <Icon name="maximize" size={13} color={muted} />}
     </Pressable>
   );
 }

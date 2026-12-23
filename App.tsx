@@ -7,12 +7,11 @@ import { StatusBar } from "expo-status-bar";
 import { DarkTheme, DefaultTheme, NavigationContainer, type Theme } from "@react-navigation/native";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import { createBottomTabNavigator } from "@react-navigation/bottom-tabs";
-import { Feather } from "@expo/vector-icons";
 import { initialWindowMetrics, SafeAreaProvider } from "react-native-safe-area-context";
 
 import { WalletProvider, useWallet } from "./src/lib/wallet-context";
 import { AccountSwitcher } from "./src/components/AccountSwitcher";
-import type { FeatherName } from "./src/components/Button";
+import { Icon, type IconName } from "./src/components/Icon";
 import { NetworkBadge } from "./src/components/NetworkBadge";
 import { Working } from "./src/components/Screen";
 import { Toast } from "./src/components/Toast";
@@ -45,7 +44,7 @@ import { fontAssets } from "./src/theme/typography";
 const Stack = createNativeStackNavigator<RootStackParamList>();
 const Tab = createBottomTabNavigator<HomeTabParamList>();
 
-const tabIcon = (name: FeatherName) => ({ color }: { color: string }) => <Feather name={name} size={21} color={color} />;
+const tabIcon = (name: IconName) => ({ color }: { color: string }) => <Icon name={name} size={21} color={color} />;
 
 function HomeTabs() {
   const colors = useColors();

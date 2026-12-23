@@ -1,8 +1,8 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Animated, PanResponder, View } from "react-native";
-import { Feather } from "@expo/vector-icons";
 import { selectionTap } from "../lib/haptics";
 import { useColors } from "../theme";
+import { Icon } from "./Icon";
 import { EASE, motionTime } from "./motion";
 
 export function moved<T>(list: readonly T[], from: number, to: number): T[] {
@@ -135,7 +135,7 @@ function DragRow({ name, shift, held, first, children, ...handlers }: DragRowPro
         onAccessibilityAction={({ nativeEvent }) => latest.current.onStep(nativeEvent.actionName === "increment" ? -1 : 1)}
         style={{ width: 40, height: ROW_HEIGHT, alignItems: "center", justifyContent: "center" }}
       >
-        <Feather name="menu" size={17} color={colors.muted} />
+        <Icon name="menu" size={17} color={colors.muted} />
       </View>
       <View style={{ flex: 1 }}>{children}</View>
     </Animated.View>

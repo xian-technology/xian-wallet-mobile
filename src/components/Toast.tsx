@@ -1,10 +1,10 @@
 import React, { useEffect, useState } from "react";
 import { Animated, Linking, Pressable, View } from "react-native";
-import { Feather } from "@expo/vector-icons";
 import { fonts, RADIUS, themed, useColors } from "../theme";
 import type { ToastAction, ToastIcon, ToastTone } from "../lib/wallet-context";
-import type { FeatherName } from "./Button";
+import { Icon, type IconName } from "./Icon";
 import { EASE, motionTime } from "./motion";
+import { toastTime } from "../lib/toast-time";
 import { useInsets } from "./Screen";
 import { Txt } from "./Txt";
 
@@ -18,7 +18,7 @@ interface ToastProps {
   duration?: number;
 }
 
-const ICONS: Record<Exclude<ToastIcon, "none">, FeatherName> = {
+const ICONS: Record<Exclude<ToastIcon, "none">, IconName> = {
   success: "check-circle",
   danger: "x-circle",
   warning: "alert-triangle",
@@ -26,7 +26,7 @@ const ICONS: Record<Exclude<ToastIcon, "none">, FeatherName> = {
 };
 
 /** Comes down at the top, clear of the buttons at the bottom of every page. */
-export function Toast({ message, tone = "info", detail, action, icon = tone, onDismiss, duration = action ? 6000 : 3000 }: ToastProps) {
+export function Toast({ message, tone = "info", detail, action, icon = tone, onDismiss, duration = toastTime(tone, action) }: ToastProps) {
   const colors = useColors();
   const styles = useStyles();
   const { top } = useInsets();
@@ -56,10 +56,10 @@ export function Toast({ message, tone = "info", detail, action, icon = tone, onD
       ]}
     >
       <Pressable accessibilityHint="Dismisses this message" onPress={onDismiss} style={styles.inner}>
-        {icon !== "none" && <Feather name={ICONS[icon]} size={18} color={iconColor} style={styles.icon} />}
+        {icon !== "none" && <Icon name={ICONS[icon]} size={18} color={iconColor} style={styles.icon} />}
         <View style={styles.text}>
           <Txt kind="label">{message}</Txt>
-          {detail ? <Txt kind="note" tone="muted" numberOfLines={1}>{detail}</Txt> : null}
+          {detail ? <Txt kind="note" tone="muted" numberOfLines={4}>{detail}</Txt> : null}
           {action ? (
             <Txt kind="note" accessibilityRole="link" style={styles.link} onPress={() => void Linking.openURL(action.url)}>
               {action.label}

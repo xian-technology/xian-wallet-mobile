@@ -1,10 +1,10 @@
 import React, { useState } from "react";
 import { Pressable, RefreshControl, View } from "react-native";
-import { Feather } from "@expo/vector-icons";
 import { AddressChip } from "../components/Address";
 import { Amount } from "../components/Amount";
 import { Empty } from "../components/Banner";
-import { TextButton, type FeatherName } from "../components/Button";
+import { TextButton } from "../components/Button";
+import { Icon, type IconName } from "../components/Icon";
 import { Enter } from "../components/motion";
 import { Group, Row, RowIcon } from "../components/Row";
 import { Screen } from "../components/Screen";
@@ -32,7 +32,7 @@ const NATIVE = "currency";
 const NATIVE_DECIMALS = 8;
 
 interface ActionTileProps {
-  icon: FeatherName;
+  icon: IconName;
   label: string;
   showLabel: boolean;
   onPress: () => void;
@@ -56,7 +56,7 @@ function ActionTile({ icon, label, showLabel, onPress, blocked }: ActionTileProp
       }}
       style={({ pressed }) => [styles.action, pressed && styles.pressed, blocked !== undefined && styles.blocked]}
     >
-      <Feather name={icon} size={20} color={colors.ink} />
+      <Icon name={icon} size={20} color={colors.ink} />
       {showLabel && <Txt kind="label" numberOfLines={1}>{label}</Txt>}
     </Pressable>
   );

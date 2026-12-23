@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { Pressable, View } from "react-native";
-import { Feather } from "@expo/vector-icons";
 import { useColors } from "../theme";
+import { Icon } from "./Icon";
 import { Enter } from "./motion";
 import { Txt } from "./Txt";
 
@@ -17,7 +17,7 @@ export function Disclosure({ title, children }: { title: string; children: React
         onPress={() => setOpen(!open)}
         style={{ flexDirection: "row", alignItems: "center", gap: 6, minHeight: 40 }}
       >
-        <Feather name={open ? "chevron-down" : "chevron-right"} size={17} color={colors.muted} />
+        <Icon name={open ? "chevron-down" : "chevron-right"} size={17} color={colors.muted} />
         <Txt kind="label" tone="ink2">{title}</Txt>
       </Pressable>
       {open && <Enter style={{ gap: 16 }}>{children}</Enter>}

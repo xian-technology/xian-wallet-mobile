@@ -1,21 +1,21 @@
 import React from "react";
-import { ActivityIndicator, Animated, Pressable, type StyleProp, type ViewStyle } from "react-native";
-import { Feather } from "@expo/vector-icons";
+import { ActivityIndicator, Animated, Keyboard, Pressable, type StyleProp, type ViewStyle } from "react-native";
 import { PAPER, themed, useColors } from "../theme";
+import { Icon, type IconName } from "./Icon";
 import { usePressScale } from "./motion";
 import { Txt } from "./Txt";
-
-export type FeatherName = React.ComponentProps<typeof Feather>["name"];
 
 export interface ButtonProps {
   title: string;
   onPress: () => void;
   /** `sign` is for what the account's key signs; nothing else is red. */
   variant?: "primary" | "sign" | "secondary" | "ghost" | "danger";
-  icon?: FeatherName;
+  icon?: IconName;
   small?: boolean;
   loading?: boolean;
   disabled?: boolean;
+  /** For a password that is typed again when it was wrong. Every other button ends typing. */
+  keepsKeyboard?: boolean;
   style?: StyleProp<ViewStyle>;
 }
 
@@ -27,6 +27,7 @@ export function Button({
   small = false,
   loading = false,
   disabled = false,
+  keepsKeyboard = false,
   style
 }: ButtonProps) {
   const colors = useColors();
@@ -45,8 +46,12 @@ export function Button({
     <Animated.View style={[press.style, style]}>
       <Pressable
         accessibilityRole="button"
+        accessibilityLabel={title}
         accessibilityState={{ disabled: inactive, busy: loading }}
-        onPress={onPress}
+        onPress={() => {
+          if (!keepsKeyboard) Keyboard.dismiss();
+          onPress();
+        }}
         onPressIn={press.onPressIn}
         onPressOut={press.onPressOut}
         disabled={inactive}
@@ -62,7 +67,7 @@ export function Button({
           <ActivityIndicator size="small" color={text} />
         ) : (
           <>
-            {icon && <Feather name={icon} size={small ? 14 : 17} color={text} />}
+            {icon && <Icon name={icon} size={small ? 14 : 17} color={text} />}
             <Txt kind={small ? "label" : "title"} numberOfLines={1} adjustsFontSizeToFit style={{ color: text }}>
               {title}
             </Txt>
@@ -95,7 +100,7 @@ const useStyles = themed((colors) => ({
 }));
 
 interface IconButtonProps {
-  icon: FeatherName;
+  icon: IconName;
   label: string;
   onPress: () => void;
   tone?: "muted" | "ink" | "danger";
@@ -123,7 +128,7 @@ export function IconButton({ icon, label, onPress, tone = "muted", disabled }: I
         backgroundColor: pressed ? colors.line : "transparent"
       })}
     >
-      <Feather name={icon} size={19} color={colors[tone]} />
+      <Icon name={icon} size={19} color={colors[tone]} />
     </Pressable>
   );
 }

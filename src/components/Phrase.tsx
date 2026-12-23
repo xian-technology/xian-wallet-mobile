@@ -1,7 +1,7 @@
 import React from "react";
 import { Pressable, View } from "react-native";
-import { Feather } from "@expo/vector-icons";
 import { RADIUS, themed, useColors } from "../theme";
+import { Icon } from "./Icon";
 import { Txt } from "./Txt";
 
 /** The words of a recovery phrase, numbered: their order is part of the secret. */
@@ -11,7 +11,7 @@ export function Phrase({ phrase, onUncover }: { phrase: string; /** While given,
   if (onUncover) {
     return (
       <Pressable accessibilityRole="button" onPress={onUncover} style={styles.cover}>
-        <Feather name="eye" size={24} color={ink} />
+        <Icon name="eye" size={24} color={ink} />
         <Txt kind="title">Show the words</Txt>
         <Txt kind="note" tone="muted" center>Make sure nobody can see your screen.</Txt>
       </Pressable>

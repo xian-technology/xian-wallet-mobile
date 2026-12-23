@@ -1,5 +1,5 @@
 import React from "react";
-import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { KeyboardAvoidingView, Modal, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { themed } from "../theme";
 import { IconButton } from "./Button";
 import { Enter } from "./motion";
@@ -22,7 +22,7 @@ export function Sheet({ visible, title, message, children, footer, onClose }: Sh
   const { bottom } = useInsets();
   return (
     <Modal visible={visible} transparent animationType="fade" statusBarTranslucent navigationBarTranslucent onRequestClose={onClose}>
-      <KeyboardAvoidingView style={styles.frame} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+      <KeyboardAvoidingView style={styles.frame} behavior="padding">
         <Pressable style={StyleSheet.absoluteFill} accessible={false} importantForAccessibility="no" onPress={onClose} />
         <Enter style={styles.lift}>
           <View accessibilityViewIsModal style={[styles.sheet, { paddingBottom: Math.max(bottom, 18) }]}>

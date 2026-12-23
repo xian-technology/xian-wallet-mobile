@@ -1,11 +1,11 @@
 import React, { useState } from "react";
-import { Pressable } from "react-native";
-import { Feather } from "@expo/vector-icons";
+import { Pressable, useWindowDimensions } from "react-native";
 import { useNavigation } from "@react-navigation/native";
 import { useTask } from "../lib/use-task";
 import { useWallet, type WalletAccount } from "../lib/wallet-context";
 import { useColors } from "../theme";
 import { shortAddress } from "./Address";
+import { Icon } from "./Icon";
 import { Group, Row, type RowProps } from "./Row";
 import { AccountSeal } from "./Seal";
 import { Sheet } from "./Sheet";
@@ -22,6 +22,7 @@ export function AccountSwitcher() {
   const { state, controller, refresh } = useWallet();
   const navigation = useNavigation();
   const colors = useColors();
+  const { width } = useWindowDimensions();
   const { busy, run } = useTask();
   const [open, setOpen] = useState(false);
   const active = state.accounts.find((account) => account.index === state.activeAccountIndex);
@@ -46,8 +47,8 @@ export function AccountSwitcher() {
         style={{ flexDirection: "row", alignItems: "center", gap: 9 }}
       >
         <AccountSeal address={active.publicKey} size={30} />
-        <Txt kind="title" numberOfLines={1} style={{ maxWidth: 130 }}>{active.name}</Txt>
-        <Feather name="chevron-down" size={16} color={colors.muted} />
+        <Txt kind="title" numberOfLines={1} style={{ maxWidth: width * 0.39 }}>{active.name}</Txt>
+        <Icon name="chevron-down" size={16} color={colors.muted} />
       </Pressable>
       <Sheet visible={open} title="Accounts" onClose={() => setOpen(false)}>
         <Group>
