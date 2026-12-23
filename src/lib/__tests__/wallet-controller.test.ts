@@ -82,6 +82,7 @@ jest.mock("@scure/bip39/wordlists/english.js", () => ({
 }), { virtual: true });
 
 jest.mock("../crypto-polyfill", () => ({
+  letScreenPaint: async () => undefined,
   sha256Digest: (data: Uint8Array) =>
     new Uint8Array(require("node:crypto").createHash("sha256").update(Buffer.from(data)).digest()),
   pbkdf2DeriveKey: async (

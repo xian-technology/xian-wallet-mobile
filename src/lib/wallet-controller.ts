@@ -20,6 +20,7 @@ import {
 } from "./storage";
 import {
   sha256Digest,
+  letScreenPaint,
   pbkdf2DeriveKey,
   aesGcmEncrypt,
   aesGcmDecrypt
@@ -188,6 +189,7 @@ async function derivePrivateKeyFromMnemonic(
     throw new Error("invalid BIP39 mnemonic");
   }
 
+  await letScreenPaint();
   const seed = await mnemonicToSeed(normalized);
   const context = ENCODER.encode("xian-wallet-seed-v2");
   const indexBytes = new Uint8Array(4);
@@ -567,7 +569,7 @@ export function createWalletController() {
           const status = await vault.reconcile(state.publicKey);
           if (status === "legacy") await vault.assertLegacyMessageSigning(state.publicKey);
           if (status !== "active" && (status !== "legacy" || getPublicKey(material.privateKey) !== state.publicKey))
-            throw new Error("Activate a registered hybrid account in Account security before receiving funds.");
+            throw new Error("Activate a registered hybrid account in Settings → Hybrid account keys before receiving funds.");
           const latest = await loadUnlockedWalletMaterial();
           if (generation !== sessionGeneration || !latest || latest.sessionKey !== material.sessionKey || accountContext(latest.state) !== accountContext(state))
             throw new Error("wallet changed while checking the receive address");

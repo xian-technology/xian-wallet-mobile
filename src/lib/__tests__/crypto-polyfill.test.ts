@@ -32,6 +32,13 @@ describe("crypto polyfill", () => {
     );
   });
 
+  it("lets the screen show that it is busy before it holds up the app", async () => {
+    let painted = false;
+    setTimeout(() => { painted = true; }, 0);
+    await pbkdf2DeriveKey(utf8("password"), utf8("salt"), 1);
+    expect(painted).toBe(true);
+  });
+
   it("matches AES-256-GCM test vectors", () => {
     const encrypted = aesGcmEncrypt(new Uint8Array(32), new Uint8Array(12), new Uint8Array());
 

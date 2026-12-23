@@ -7,6 +7,8 @@ import { sha256 } from "@noble/hashes/sha2.js";
 const AES_GCM_IV_BYTES = 12;
 const AES_256_KEY_BYTES = 32;
 const PBKDF2_KEY_BYTES = 32;
+/** A few frames: enough for a button to turn into a spinner, which then spins natively. */
+const PAINT_MS = 50;
 
 if (!globalThis.crypto.randomUUID) {
   globalThis.crypto.randomUUID = () => {
@@ -23,11 +25,20 @@ export function sha256Digest(data: Uint8Array): Uint8Array {
   return sha256(data);
 }
 
+/**
+ * To await before a derivation, which holds up JavaScript for seconds: the
+ * library's "async" yields only to other promises, never to the screen.
+ */
+export function letScreenPaint(): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, PAINT_MS));
+}
+
 export async function pbkdf2DeriveKey(
   password: Uint8Array,
   salt: Uint8Array,
   iterations: number
 ): Promise<Uint8Array> {
+  await letScreenPaint();
   return pbkdf2Async(sha256, password, salt, {
     c: iterations,
     dkLen: PBKDF2_KEY_BYTES,
