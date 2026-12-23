@@ -6,7 +6,7 @@ import React, {
   useState,
 } from "react";
 import { ActivityIndicator, Pressable, ScrollView, View } from "react-native";
-import { pickPrivateFile, sharePrivateFile } from "../lib/private-files";
+import { pickPrivateFile, saveFile, sharePrivateFile } from "../lib/private-files";
 import * as Clipboard from "expo-clipboard";
 import {
   formatPrivateXianAmount,
@@ -326,12 +326,8 @@ export function PrivatePaymentsScreen({
           height: String(r.height),
         });
       if (r.backup) {
-        await sharePrivateFile(
-          "xian-private-wallet.json",
-          r.backup,
-          "application/json",
-          current,
-        );
+        const saved = await saveFile("xian-private-wallet.json", r.backup, current);
+        if (saved && current()) setMessage("Backup saved.");
       }
       if (
         current() &&

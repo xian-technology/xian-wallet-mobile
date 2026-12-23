@@ -1,7 +1,5 @@
 import React, { useState } from "react";
 import { View } from "react-native";
-import { File, Paths } from "expo-file-system";
-import * as Sharing from "expo-sharing";
 import type { AccountOperation, TransactionSubmission } from "@xian-tech/client";
 import { Banner, type Tone } from "../../components/Banner";
 import { Button } from "../../components/Button";
@@ -11,6 +9,7 @@ import { Group, Row } from "../../components/Row";
 import { Screen } from "../../components/Screen";
 import { Txt } from "../../components/Txt";
 import { pickWalletBackup } from "../../lib/pick-wallet-backup";
+import { saveFile } from "../../lib/private-files";
 import { useWallet, type WalletContextValue } from "../../lib/wallet-context";
 import { themed } from "../../theme";
 
@@ -30,21 +29,6 @@ const OPERATIONS: Record<AccountOperation, { title: string; note: string; replac
   rotate: { title: "Replace the keys", note: "Needs the current master backup", replacesKeys: true },
   recover: { title: "Recover the account", note: "Needs the master backup", replacesKeys: true }
 };
-
-/** The share sheet gets its own copy, which does not outlive it. */
-async function shareMasterBackup(contents: string): Promise<void> {
-  if (!(await Sharing.isAvailableAsync())) {
-    throw new Error("File export is unavailable on this device.");
-  }
-  const file = new File(Paths.cache, `xian-account-master-${crypto.randomUUID()}.json`);
-  file.create({ overwrite: false });
-  try {
-    file.write(contents);
-    await Sharing.shareAsync(file.uri, { mimeType: "application/json", dialogTitle: "Save master backup" });
-  } finally {
-    if (file.exists) file.delete();
-  }
-}
 
 function resultText(action: Action, result: Exclude<ActionResult, string>): { tone: Tone; text: string } {
   if (result.status) {
@@ -100,8 +84,10 @@ export function HybridKeysScreen() {
       file: file?.contents
     })) as ActionResult;
     if (typeof result === "string") {
-      await shareMasterBackup(result);
-      setOutcome({ tone: "muted", text: "Save the file, then open it again in step 3." });
+      const saved = await saveFile(`xian-account-master-${crypto.randomUUID()}.json`, result);
+      setOutcome(saved
+        ? { tone: "ok", text: "File saved. Open it again in step 3." }
+        : { tone: "muted", text: "Save the file, then open it again in step 3." });
       return;
     }
     if (result.sender) setSender(result.sender);

@@ -15,6 +15,13 @@ jest.mock("../../../lib/wallet-context", () => ({
 jest.mock("expo-sharing", () => ({ isAvailableAsync: jest.fn(), shareAsync: jest.fn() }));
 jest.mock("expo-file-system", () => ({
   Paths: { cache: { uri: "file:///cache/" } },
+  Directory: class {
+    uri: string;
+    exists = true;
+    constructor(parent: { uri: string }, name: string) { this.uri = parent.uri + name + "/"; }
+    create() {}
+    delete() { mockDelete(this.uri); }
+  },
   File: class {
     uri: string;
     constructor(path: string | { uri: string }, name?: string) {
@@ -71,8 +78,8 @@ it.each([false, true])("removes its temporary master export after sharing (faile
   await fireEvent.press(screen.getByText("Save master backup"));
   await screen.findByText(failed ? "share failed" : "Save the file, then open it again in step 3.");
   const [uri] = jest.mocked(Sharing.shareAsync).mock.calls[0]!;
-  expect(uri).toMatch(/^file:\/\/\/cache\/xian-account-master-/);
-  expect(mockDelete).toHaveBeenCalledWith(uri);
+  expect(uri).toMatch(/^file:\/\/\/cache\/private-export-[^/]+\/xian-account-master-/);
+  expect(mockDelete).toHaveBeenCalledWith(uri.slice(0, uri.lastIndexOf("/") + 1));
 });
 
 it.each([

@@ -1,7 +1,5 @@
 import React, { useState } from "react";
 import * as Clipboard from "expo-clipboard";
-import { File, Paths } from "expo-file-system";
-import * as Sharing from "expo-sharing";
 import { AppDialog } from "../../components/AppDialog";
 import { Banner } from "../../components/Banner";
 import { Button } from "../../components/Button";
@@ -11,24 +9,10 @@ import { Input, SECRET_INPUT } from "../../components/Input";
 import { Screen } from "../../components/Screen";
 import { MIN_PASSWORD_LENGTH, newPasswordProblem } from "../../lib/new-password";
 import { pickWalletBackup } from "../../lib/pick-wallet-backup";
+import { saveFile } from "../../lib/private-files";
 import { useTask } from "../../lib/use-task";
 import { parseWalletBackupJson } from "../../lib/wallet-backup";
 import { useWallet } from "../../lib/wallet-context";
-
-/** The share sheet gets its own copy, which does not outlive it. */
-async function shareBackup(contents: string): Promise<void> {
-  if (!(await Sharing.isAvailableAsync())) {
-    throw new Error("This device cannot share files. Copy the backup instead.");
-  }
-  const file = new File(Paths.cache, `xian-wallet-backup-${new Date().toISOString().slice(0, 10)}.json`);
-  file.create({ overwrite: true, intermediates: true });
-  try {
-    file.write(contents);
-    await Sharing.shareAsync(file.uri, { mimeType: "application/json", UTI: "public.json", dialogTitle: "Save wallet backup" });
-  } finally {
-    if (file.exists) file.delete();
-  }
-}
 
 export function BackupScreen() {
   const { controller, refresh, updatePrefs, showToast } = useWallet();
@@ -40,6 +24,12 @@ export function BackupScreen() {
   const [file, setFile] = useState<{ name: string; json: string } | null>(null);
   const [password, setPassword] = useState("");
   const [confirming, setConfirming] = useState(false);
+
+  const save = (contents: string) =>
+    exporting.run(async () => {
+      const name = `xian-wallet-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      if (await saveFile(name, contents)) showToast("Backup saved.", "success");
+    });
 
   const makeBackup = () =>
     exporting.run(async () => {
@@ -83,7 +73,7 @@ export function BackupScreen() {
         {backup && (
           <>
             <Banner tone="ok">Your backup is ready. Keep the file and its password in different places.</Banner>
-            <Button title="Save file" icon="share" onPress={() => void exporting.run(() => shareBackup(backup))} />
+            <Button title="Save file" icon="download" onPress={() => void save(backup)} />
             <Button
               title="Copy"
               icon="copy"

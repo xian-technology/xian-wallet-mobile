@@ -185,6 +185,8 @@ npm run test
   ink.
 - `modules/key-derivation/` — PBKDF2 from the system's own crypto. In JavaScript
   the 600,000 rounds of a wallet password take a minute on a phone.
+- `modules/save-file/` — Android's own dialog to save a backup on the phone. Its
+  share sheet only sends files to other apps.
 - `android/` — native Android project produced by Expo prebuild.
 - `ios/` — native iOS project produced by Expo prebuild.
 - `assets/` — app icons, splash images, fonts.

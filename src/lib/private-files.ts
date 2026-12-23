@@ -1,7 +1,23 @@
+import { requireOptionalNativeModule } from "expo";
 import { Directory, File, Paths } from "expo-file-system";
 import * as DocumentPicker from "expo-document-picker";
 import * as Sharing from "expo-sharing";
 
+const BACKUP_TYPE = "application/json";
+
+/** Android's own "save as" dialog (modules/save-file). Its share sheet cannot keep a file on the phone. */
+const dialog = requireOptionalNativeModule<{
+  save(name: string, mimeType: string, contents: string): Promise<boolean>;
+}>("XianSaveFile");
+
+/** Lets the person choose where to keep a backup. True when it is known to be saved. */
+export async function saveFile(name: string, contents: string, current: () => boolean = () => true): Promise<boolean> {
+  if (dialog) return current() && dialog.save(name, BACKUP_TYPE, contents);
+  await sharePrivateFile(name, contents, BACKUP_TYPE, current);
+  return false;
+}
+
+/** The share sheet gets its own copy, which does not outlive it. */
 export async function sharePrivateFile(
   name: string,
   value: string,
