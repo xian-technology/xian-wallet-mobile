@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useRef } from "react";
 import { ActivityIndicator, View } from "react-native";
-import { encodeRuntime } from "@xian-tech/client";
 import { Banner } from "../components/Banner";
 import { Button } from "../components/Button";
 import { Card, Fact } from "../components/Card";
@@ -11,11 +10,12 @@ import { Screen, Working } from "../components/Screen";
 import { Txt } from "../components/Txt";
 import { UnusedChiBanner } from "../components/UnusedChiBanner";
 import { chiToSupply, type ChiEstimate, type SendOutcome } from "../lib/rpc-client";
+import { formatArgument } from "../lib/activity-view";
 import { formatFee } from "../lib/unused-chi";
 import { useWallet } from "../lib/wallet-context";
 import { useTransactionReview } from "../lib/transaction-review";
 import { lightTap, successTap, errorTap } from "../lib/haptics";
-import { parsePositiveIntegerInput, parseTypedInput } from "../lib/runtime-input";
+import { parsePositiveIntegerInput, parseTypedInput, TYPED_INPUT_HINTS } from "../lib/runtime-input";
 import {
   scheduleTransactionStatusToast,
   showTransactionSentToast,
@@ -44,7 +44,11 @@ function parseKwargs(args: Arg[]): Record<string, unknown> {
   const kw: Record<string, unknown> = Object.create(null) as Record<string, unknown>;
   for (const a of args) {
     if (!a.name.trim()) continue;
-    kw[a.name] = parseTypedInput(a.value, a.type);
+    try {
+      kw[a.name] = parseTypedInput(a.value, a.type);
+    } catch (e) {
+      throw new Error(`${a.name}: ${e instanceof Error ? e.message : `Enter a ${a.type}.`}`);
+    }
   }
   return kw;
 }
@@ -92,10 +96,13 @@ export function AdvancedTxScreen({ navigation }: RootStackScreenProps<"AdvancedT
         const result = await rpc.getContractMethods(c);
         if (gen !== methodsGen.current) return;
         setMethods(result);
+        if (result.length === 0) setMethodsError("This network has no contract with that name.");
+        // The function of the contract before this one is no longer on the page.
+        else setFunc((chosen) => (result.some(({ name }) => name === chosen) ? chosen : ""));
       } catch (e) {
         if (gen !== methodsGen.current) return;
         setMethods([]);
-        setMethodsError(e instanceof Error ? e.message : "Failed to load contract functions");
+        setMethodsError(`${e instanceof Error ? e.message : "Failed to load contract functions"}. Enter the function name yourself.`);
       } finally {
         if (gen === methodsGen.current) setMethodsLoading(false);
       }
@@ -106,10 +113,11 @@ export function AdvancedTxScreen({ navigation }: RootStackScreenProps<"AdvancedT
   // Update args when function changes
   useEffect(() => {
     const m = methods.find((method) => method.name === func);
-    if (m) {
-      setArgs(m.arguments.map((a) => ({ id: a.name, name: a.name, value: "", type: a.type || "str", fixed: true })));
-    }
+    setArgs((m?.arguments ?? []).map((a) => ({ id: a.name, name: a.name, value: "", type: a.type || "str", fixed: true })));
   }, [func, methods]);
+
+  // What was wrong is being put right.
+  useEffect(() => setError(null), [contract, func, args, chi]);
 
   const updateArg = (id: string, val: string) => setArgs(args.map((a) => a.id === id ? { ...a, value: val } : a));
 
@@ -211,7 +219,7 @@ export function AdvancedTxScreen({ navigation }: RootStackScreenProps<"AdvancedT
         <Card title="Arguments">
           {argumentsGiven.length === 0 && <Txt kind="note" tone="muted">This call has none.</Txt>}
           {argumentsGiven.map(([name, value]) => (
-            <Fact key={name} label={name} value={value && typeof value === "object" ? encodeRuntime(value, "xian_vm_v2") : String(value)} mono />
+            <Fact key={name} label={name} value={formatArgument(value)} mono />
           ))}
         </Card>
         {typeof supplied === "number" && manualEstimate ? (
@@ -249,7 +257,7 @@ export function AdvancedTxScreen({ navigation }: RootStackScreenProps<"AdvancedT
         <Choices label="Function" mono options={methods.map(({ name }) => name)} value={func} format={(name) => name} onChange={setFunc} />
       ) : (
         <>
-          {methodsError && <Banner tone="warning">{`${methodsError}. Enter the function name yourself.`}</Banner>}
+          {methodsError && <Banner tone="warning">{methodsError}</Banner>}
           <Input {...CODE_INPUT} mono label="Function" value={func} onChangeText={setFunc} placeholder="e.g. transfer" />
         </>
       )}
@@ -263,7 +271,7 @@ export function AdvancedTxScreen({ navigation }: RootStackScreenProps<"AdvancedT
               label={`${arg.name} (${arg.type})`}
               value={arg.value}
               onChangeText={(value) => updateArg(arg.id, value)}
-              placeholder={`${arg.type} value`}
+              placeholder={TYPED_INPUT_HINTS[arg.type] ?? `${arg.type} value`}
             />
           ))}
         </Card>

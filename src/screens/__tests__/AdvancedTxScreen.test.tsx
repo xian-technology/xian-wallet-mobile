@@ -62,6 +62,56 @@ describe("AdvancedTxScreen", () => {
     jest.useRealTimers();
   });
 
+  it("says which argument is wrong, until it is changed", async () => {
+    mockGetContractMethods.mockImplementation(async () => [{ name: "transfer", arguments: [{ name: "amount", type: "decimal" }] }]);
+    const props = { navigation: { navigate: jest.fn() }, route: {} } as unknown as React.ComponentProps<typeof AdvancedTxScreen>;
+    const screen = await render(<AdvancedTxScreen {...props} />);
+    await fireEvent.changeText(screen.getByLabelText("Contract"), "currency");
+    await act(async () => { jest.advanceTimersByTime(500); });
+    await fireEvent.press(await screen.findByText("transfer"));
+    await fireEvent.press(screen.getByText("Review transaction"));
+    expect(await screen.findByText("amount: Enter a number.")).toBeTruthy();
+    expect(mockEstimateChi).not.toHaveBeenCalled();
+    await fireEvent.changeText(screen.getByLabelText("amount (decimal)"), "1");
+    expect(screen.queryByText("amount: Enter a number.")).toBeNull();
+  });
+
+  it("forgets the function when the contract changes, and says when there is no such contract", async () => {
+    mockGetContractMethods.mockImplementation(async (name) =>
+      name === "currency" ? [{ name: "transfer", arguments: [] }] : name === "con_other" ? [{ name: "mint", arguments: [] }] : []);
+    const props = { navigation: { navigate: jest.fn() }, route: {} } as unknown as React.ComponentProps<typeof AdvancedTxScreen>;
+    const screen = await render(<AdvancedTxScreen {...props} />);
+    const open = async (name: string) => {
+      await fireEvent.changeText(screen.getByLabelText("Contract"), name);
+      await act(async () => { jest.advanceTimersByTime(500); });
+    };
+    await open("currency");
+    await fireEvent.press(await screen.findByText("transfer"));
+    await open("con_other");
+    await screen.findByText("mint");
+    await fireEvent.press(screen.getByText("Review transaction"));
+    expect(await screen.findByText("Contract and function are required.")).toBeTruthy();
+    await open("con_nope");
+    expect(await screen.findByText("This network has no contract with that name.")).toBeTruthy();
+  });
+
+  it("shows amounts and times on the review as they were entered", async () => {
+    mockGetContractMethods.mockImplementation(async () => [
+      { name: "swap", arguments: [{ name: "amount", type: "decimal" }, { name: "deadline", type: "datetime.datetime" }] }
+    ]);
+    mockEstimateChi.mockImplementation(async () => ({ estimated: 100, supply: 102 }));
+    const props = { navigation: { navigate: jest.fn() }, route: {} } as unknown as React.ComponentProps<typeof AdvancedTxScreen>;
+    const screen = await render(<AdvancedTxScreen {...props} />);
+    await fireEvent.changeText(screen.getByLabelText("Contract"), "con_dex");
+    await act(async () => { jest.advanceTimersByTime(500); });
+    await fireEvent.press(await screen.findByText("swap"));
+    await fireEvent.changeText(screen.getByLabelText("amount (decimal)"), "1.5");
+    await fireEvent.changeText(screen.getByLabelText("deadline (datetime.datetime)"), "2026-12-31 23:59");
+    await fireEvent.press(screen.getByText("Review transaction"));
+    expect(await screen.findByText("2026-12-31 23:59:00 UTC")).toBeTruthy();
+    expect(screen.getByText("1.5")).toBeTruthy();
+  });
+
   it("preserves a dictionary argument named __proto__ as an own transaction field", async () => {
     mockGetContractMethods.mockImplementation(async () => [{ name: "inspect", arguments: [{ name: "__proto__", type: "dict" }] }]);
     mockEstimateChi.mockImplementation(async () => ({ estimated: 100, supply: 102 }));
@@ -72,7 +122,7 @@ describe("AdvancedTxScreen", () => {
     await act(async () => { jest.advanceTimersByTime(500); });
     await waitFor(() => expect(screen.getByText("inspect")).toBeTruthy());
     await fireEvent.press(screen.getByText("inspect"));
-    await fireEvent.changeText(screen.getByPlaceholderText("dict value"), '{"amount":1}');
+    await fireEvent.changeText(screen.getByPlaceholderText('{"key": 1}'), '{"amount":1}');
     await fireEvent.press(screen.getByText("Review transaction"));
     await waitFor(() => expect(mockEstimateChi).toHaveBeenCalled());
     const kwargs = (mockEstimateChi.mock.calls[0][0] as { kwargs: Record<string, unknown> }).kwargs;
@@ -166,10 +216,10 @@ describe("AdvancedTxScreen", () => {
     await fireEvent.changeText(screen.getByPlaceholderText("int value"), "9007199254740993");
     await fireEvent.changeText(screen.getByPlaceholderText("decimal value"), "12.5");
     await fireEvent.changeText(
-      screen.getByPlaceholderText("dict value"),
+      screen.getByPlaceholderText('{"key": 1}'),
       "{\"mode\":\"fast\"}"
     );
-    await fireEvent.changeText(screen.getByPlaceholderText("bool value"), "true");
+    await fireEvent.changeText(screen.getByPlaceholderText("true or false"), "true");
     await fireEvent.changeText(screen.getByPlaceholderText("Auto-estimate"), "9007199254740995");
     await fireEvent.press(screen.getByText("Review transaction"));
 

@@ -34,6 +34,22 @@ describe("runtime-input", () => {
     expect(parseTypedInput("hello", "str")).toBe("hello");
   });
 
+  it.each([
+    ["2026-12-31 23:59", "datetime.datetime", { __time__: [2026, 12, 31, 23, 59, 0] }],
+    ["2026-03-29T02:30:05", "datetime.datetime", { __time__: [2026, 3, 29, 2, 30, 5] }],
+    ["90061", "datetime.timedelta", { __delta__: [1, 3661] }],
+    ["-1", "datetime.timedelta", { __delta__: [-1, 86_399] }]
+  ])("sends %j as a %s, in the contract's own time", (text, type, value) => {
+    expect(parseTypedInput(text, type)).toEqual(value);
+  });
+
+  it.each([
+    ["", "decimal"], ["5oops", "decimal"], ["{oops", "dict"], ["", "datetime.datetime"], ["tomorrow", "datetime.datetime"],
+    ["", "datetime.timedelta"], ["1.5", "datetime.timedelta"]
+  ])("says what to enter instead of %j for a %s", (text, type) => {
+    expect(() => parseTypedInput(text, type)).toThrow(/^Enter /);
+  });
+
   it.each(["", "treu", "1"])("rejects invalid boolean input %j", (input) => {
     expect(() => parseTypedInput(input, "bool")).toThrow("Enter true or false.");
   });
