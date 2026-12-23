@@ -1,31 +1,27 @@
 import React, { useEffect, useState } from "react";
-import {
-  View,
-  Text,
-  StyleSheet,
-  ScrollView,
-  TouchableOpacity,
-  KeyboardAvoidingView,
-  Keyboard,
-  Platform,
-  ActivityIndicator,
-  Modal,
-  FlatList,
-} from "react-native";
+import { Keyboard, Pressable, View } from "react-native";
 import { Feather } from "@expo/vector-icons";
 import { normalizeXianRecipient } from "@xian-tech/client";
-import { colors } from "../theme/colors";
-import { ReviewActions } from "../components/ReviewActions";
-import { Button } from "../components/Button";
-import { Input } from "../components/Input";
-import { Card } from "../components/Card";
-import { TokenAvatar } from "../components/TokenAvatar";
+import { shortAddress } from "../components/Address";
 import { AppDialog } from "../components/AppDialog";
+import { Banner, Empty, Statement } from "../components/Banner";
+import { Button, IconButton } from "../components/Button";
+import { Card, Fact } from "../components/Card";
+import { CODE_INPUT, Input } from "../components/Input";
+import { ReviewActions } from "../components/ReviewActions";
+import { Group, Row } from "../components/Row";
+import { Screen, Working } from "../components/Screen";
+import { AccountSeal } from "../components/Seal";
+import { Sheet } from "../components/Sheet";
+import { TokenAvatar } from "../components/TokenAvatar";
+import { Txt } from "../components/Txt";
+import { formatBalance } from "../lib/format";
+import { formatFee } from "../lib/unused-chi";
 import { chiToSupply, type ChiEstimate, type SendOutcome } from "../lib/rpc-client";
 import { NATIVE_TOKEN_CONTRACT, nativeShortfallMessage, nativeSpendShortfall } from "../lib/native-fee";
 import { useWallet } from "../lib/wallet-context";
 import { useTransactionReview } from "../lib/transaction-review";
-import { assetSubline, visibleAssetsForActiveNetwork } from "../lib/assets";
+import { assetSubline, assetSymbol, visibleAssetsForActiveNetwork } from "../lib/assets";
 import { lightTap, successTap, errorTap } from "../lib/haptics";
 import {
   formatRuntimeInput,
@@ -40,6 +36,7 @@ import {
   transactionSucceeded,
 } from "../lib/transaction-notifications";
 import type { RootStackScreenProps } from "../navigation/types";
+import { fonts, themed, useColors } from "../theme";
 
 interface ReviewedTransfer {
   call: { contract: string; function: "transfer"; kwargs: { to: string; amount: RuntimeNumeric } };
@@ -52,6 +49,8 @@ type Step = { phase: "draft" } | { phase: "review" | "sending"; transfer: Review
 
 export function SendScreen({ navigation, route }: RootStackScreenProps<"Send">) {
   const { state, rpc, refreshBalances, showToast, notifyActivityChanged } = useWallet();
+  const colors = useColors();
+  const styles = useStyles();
   const [step, setStep] = useState<Step>({ phase: "draft" });
   const [selectedToken, setSelectedToken] = useState(route.params?.token ?? "currency");
   const [showTokenPicker, setShowTokenPicker] = useState(false);
@@ -73,7 +72,7 @@ export function SendScreen({ navigation, route }: RootStackScreenProps<"Send">) 
     }
   }, [activeToken, selectedToken]);
   const tokenAsset = state.watchedAssets.find((a) => a.contract === activeToken);
-  const tokenSymbol = tokenAsset?.symbol ?? activeToken.slice(0, 6).toUpperCase();
+  const tokenSymbol = assetSymbol(tokenAsset ?? { contract: activeToken });
   const tokenBal = state.assetBalances[activeToken] ?? "0";
 
   const handleMax = () => { lightTap(); setAmount(tokenBal && tokenBal !== "null" ? tokenBal : "0"); };
@@ -111,12 +110,12 @@ export function SendScreen({ navigation, route }: RootStackScreenProps<"Send">) 
 
   const handleReview = async () => {
     if (/^xmi1:/i.test(to.trim())) {
-      setError("Open Pay with private XIAN to use a one-time invoice.");
+      setError("This is a private invoice. Use Pay privately instead.");
       return;
     }
     const trimmedTo = normalizeXianRecipient(to);
     setTo(trimmedTo);
-    if (!trimmedTo) { setError("Recipient address is required."); return; }
+    if (!trimmedTo) { setError("Enter who receives it."); return; }
     if (trimmedTo === state.publicKey) {
       setError("You can't send tokens to your own address.");
       return;
@@ -174,250 +173,159 @@ export function SendScreen({ navigation, route }: RootStackScreenProps<"Send">) 
     }
   };
 
-  // ── Contact picker modal ────────────────────────────────────
-  const contactModal = (
-    <Modal visible={showContacts} transparent animationType="slide">
-      <View style={styles.modalOverlay}>
-        <View style={styles.modalContent}>
-          <View style={styles.modalHeader}>
-            <Text style={styles.modalTitle}>Contacts</Text>
-            <TouchableOpacity onPress={() => setShowContacts(false)}><Feather name="x" size={22} color={colors.fg} /></TouchableOpacity>
-          </View>
-          {state.contacts.length === 0 ? (
-            <Text style={styles.emptyText}>No contacts saved yet.</Text>
-          ) : (
-            <FlatList
-              data={state.contacts}
-              keyExtractor={(c) => c.id}
-              renderItem={({ item }) => (
-                <TouchableOpacity style={styles.contactItem} onPress={() => { lightTap(); setTo(item.address); setShowContacts(false); }}>
-                  <Text style={styles.contactName}>{item.name}</Text>
-                  <Text style={styles.contactAddr}>{item.address.slice(0, 8)}...{item.address.slice(-6)}</Text>
-                </TouchableOpacity>
-              )}
-            />
-          )}
-        </View>
-      </View>
-    </Modal>
-  );
+  if (step.phase === "sending") {
+    return <Working label="Sending…" />;
+  }
 
-  const unrecognizedRecipientModal = (
-    <AppDialog
-      visible={unrecognizedRecipient != null}
-      title="Confirm recipient"
-      message="This recipient is not a standard Xian address or contract name. Send funds to it anyway?"
-      onRequestClose={() => setUnrecognizedRecipient(null)}
-      actions={[
-        {
-          title: "Cancel",
-          variant: "secondary",
-          onPress: () => setUnrecognizedRecipient(null),
-        },
-        {
-          title: "Send Anyway",
-          variant: "danger",
-          onPress: handleConfirmUnrecognizedRecipient,
-        },
-      ]}
-    >
-      <Text style={styles.unrecognizedAddress} numberOfLines={3}>
-        {unrecognizedRecipient}
-      </Text>
-    </AppDialog>
-  );
-
-  const tokenPickerModal = (
-    <Modal visible={showTokenPicker} transparent animationType="slide">
-      <View style={styles.modalOverlay}>
-        <View style={styles.modalContent}>
-          <View style={styles.modalHeader}>
-            <Text style={styles.modalTitle}>Select Token</Text>
-            <TouchableOpacity onPress={() => setShowTokenPicker(false)}><Feather name="x" size={22} color={colors.fg} /></TouchableOpacity>
-          </View>
-          <FlatList
-            data={visibleTokens}
-            keyExtractor={(a) => a.contract}
-            renderItem={({ item }) => {
-              const sym = item.symbol ?? item.contract.slice(0, 6);
-              const isActive = item.contract === activeToken;
-              return (
-                <TouchableOpacity
-                  style={[styles.tokenPickerItem, isActive && styles.tokenPickerActive]}
-                  onPress={() => { lightTap(); setSelectedToken(item.contract); setShowTokenPicker(false); }}
-                >
-                  <TokenAvatar
-                    contract={item.contract}
-                    symbol={sym}
-                    icon={item.icon}
-                    tracked
-                    size={32}
-                    textSize={14}
-                    backgroundColor={item.contract === "currency" ? colors.accentDim : colors.bg2}
-                  />
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.tokenPickerSym}>{sym}</Text>
-                    <Text style={styles.tokenPickerName}>{assetSubline(item)}</Text>
-                  </View>
-                  {isActive && <Feather name="check" size={18} color={colors.accent} />}
-                </TouchableOpacity>
-              );
-            }}
-          />
-        </View>
-      </View>
-    </Modal>
-  );
-
-  // ── Review ──────────────────────────────────────────────────
   if (step.phase === "review") {
     const { transfer } = step;
     const { call, estimate, chiRate } = transfer;
-    const chiValue = formatChi(estimate.estimated, chiRate);
-    const amountValue = `${formatRuntimeInput(call.kwargs.amount)} ${transfer.tokenSymbol}`;
+    const asset = { contract: call.contract, symbol: transfer.tokenSymbol };
+    const contact = state.contacts.find(({ address }) => address === call.kwargs.to);
     return (
-      <View style={styles.container}>
-        <ScrollView contentContainerStyle={styles.scroll}>
-          <Card title="Transaction summary">
-            <Row label="Contract" value={call.contract} mono />
-            <Row label="Function" value={call.function} />
-            <View style={styles.sectionLabelWrap}>
-              <Text style={styles.sectionLabel}>Arguments</Text>
-            </View>
-            <Row label="to" value={call.kwargs.to} mono />
-            <Row label="amount" value={amountValue} />
-          </Card>
-
-          <Card title="Transaction fee">
-            <Row label="Chi" value={chiValue} />
-          </Card>
-        </ScrollView>
-        <View style={styles.stickyBottom}>
-          <ReviewActions review={review} send={() => handleSend(transfer)} edit={() => setStep({ phase: "draft" })} />
-        </View>
-      </View>
+      <Screen footer={<ReviewActions review={review} send={() => handleSend(transfer)} edit={() => setStep({ phase: "draft" })} />}>
+        <Statement
+          lead={<TokenAvatar {...asset} icon={tokenAsset?.icon} tracked size={52} />}
+          title={`${formatRuntimeInput(call.kwargs.amount)} ${transfer.tokenSymbol}`}
+          note="Check every detail. A transfer cannot be undone."
+        />
+        <Card>
+          {contact && <Fact label="Contact" value={contact.name} />}
+          <Fact label="To" value={call.kwargs.to} mono />
+          <Fact label="Network" value={state.activeNetworkName ?? "Unknown"} />
+          <Fact label="Fee" value={formatFee(estimate.estimated, chiRate)} />
+          <Fact label="Call" value={`${call.contract}.${call.function}`} mono />
+        </Card>
+      </Screen>
     );
   }
 
-  if (step.phase === "sending") {
-    return (<View style={[styles.container, styles.centered]}><ActivityIndicator size="large" color={colors.accent} /><Text style={styles.sendingText}>Sending...</Text></View>);
-  }
-
-  // ── Draft ───────────────────────────────────────────────────
   return (
-    <KeyboardAvoidingView style={styles.container} behavior={Platform.OS === "ios" ? "padding" : undefined}>
-      {contactModal}
-      {unrecognizedRecipientModal}
-      {tokenPickerModal}
-      <ScrollView contentContainerStyle={styles.scroll}>
-        <Card title="Public transfer" subtitle="Send tokens to a public address.">
-          {/* Token selector */}
-          <TouchableOpacity style={styles.tokenSelector} onPress={() => { lightTap(); Keyboard.dismiss(); setShowTokenPicker(true); }}>
-            <TokenAvatar
-              contract={activeToken}
-              symbol={tokenSymbol}
-              icon={tokenAsset?.icon}
-              tracked
-              size={36}
-              textSize={15}
-              backgroundColor={activeToken === "currency" ? colors.accentDim : colors.bg2}
-            />
-            <View style={{ flex: 1 }}>
-              <Text style={styles.tokenSelSym}>{tokenSymbol}</Text>
-              <Text style={styles.tokenSelName}>{assetSubline({ contract: activeToken, name: tokenAsset?.name })}</Text>
-            </View>
-            <Feather name="chevron-down" size={18} color={colors.muted} />
-          </TouchableOpacity>
-
-          {activeToken === NATIVE_TOKEN_CONTRACT && <Button title="Pay with private XIAN" variant="secondary" onPress={() => {
-            Keyboard.dismiss();
-            navigation.navigate("PrivatePayments", { section: "send" });
-          }} />}
-          <View>
-            <Text style={styles.fieldLabel}>Recipient</Text>
-            <View style={styles.inputWithIcon}>
-              <Input value={to} onChangeText={setTo} placeholder="Wallet address" autoCapitalize="none" autoCorrect={false} style={{ paddingRight: 44 }} />
-              <TouchableOpacity style={styles.inlineIconBtn} onPress={() => { lightTap(); Keyboard.dismiss(); setShowContacts(true); }}>
-                <Feather name="users" size={16} color={colors.muted} />
-              </TouchableOpacity>
-            </View>
+    <Screen
+      footer={
+        <>
+          {error && <Banner tone="danger">{error}</Banner>}
+          <Button title="Review" onPress={handleReview} loading={estimating} />
+        </>
+      }
+    >
+      <View style={styles.amount}>
+        <Input
+          accessibilityLabel="Amount"
+          value={amount}
+          onChangeText={setAmount}
+          placeholder="0.00"
+          keyboardType="decimal-pad"
+          style={styles.amountInput}
+          end={<Button title="Max" variant="secondary" small onPress={handleMax} />}
+        />
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Token: ${tokenSymbol}. Change`}
+          onPress={() => { lightTap(); Keyboard.dismiss(); setShowTokenPicker(true); }}
+          style={styles.token}
+        >
+          <TokenAvatar contract={activeToken} symbol={tokenSymbol} icon={tokenAsset?.icon} tracked size={34} />
+          <View style={{ flex: 1 }}>
+            <Txt kind="title" numberOfLines={1}>{tokenSymbol}</Txt>
+            <Txt kind="note" tone="muted" numberOfLines={1}>{`${formatBalance(tokenBal, 8)} available`}</Txt>
           </View>
-
-          <View>
-            <Text style={styles.fieldLabel}>Amount</Text>
-            <View style={styles.inputWithIcon}>
-              <Input value={amount} onChangeText={setAmount} placeholder="0.00" keyboardType="decimal-pad" style={{ paddingRight: 50 }} />
-              <TouchableOpacity style={styles.inlineIconBtn} onPress={handleMax}>
-                <Text style={styles.maxText}>MAX</Text>
-              </TouchableOpacity>
-            </View>
-            <Text style={styles.available}>Available: {(() => { const n = Number(tokenBal); const f = 10 ** 8; return (Math.floor(n * f) / f).toLocaleString(undefined, { maximumFractionDigits: 8 }); })()} {tokenSymbol}</Text>
-          </View>
-        </Card>
-
-        {error && <View style={styles.errorBanner}><Text style={styles.errorText}>{error}</Text></View>}
-      </ScrollView>
-
-      <View style={styles.stickyBottom}>
-        <Button title="Advanced Transaction" variant="ghost" onPress={() => { lightTap(); navigation.navigate("AdvancedTx"); }} />
-        <Button title={estimating ? "Estimating..." : "Review"} onPress={handleReview} loading={estimating} disabled={estimating} />
+          <Feather name="chevron-down" size={18} color={colors.muted} />
+        </Pressable>
       </View>
-    </KeyboardAvoidingView>
+
+      <Input
+        {...CODE_INPUT}
+        label="To"
+        value={to}
+        onChangeText={setTo}
+        placeholder="Wallet address"
+        end={<IconButton icon="book" label="Choose a contact" onPress={() => { lightTap(); Keyboard.dismiss(); setShowContacts(true); }} />}
+      />
+
+      <Group>
+        {activeToken === NATIVE_TOKEN_CONTRACT && (
+          <Row
+            title="Pay privately"
+            note="With an invoice from the recipient"
+            icon="shield"
+            leads="in"
+            onPress={() => { Keyboard.dismiss(); navigation.navigate("PrivatePayments", { section: "send" }); }}
+          />
+        )}
+        <Row
+          title="Contract call"
+          note="Call any function of a contract"
+          icon="code"
+          leads="in"
+          onPress={() => { Keyboard.dismiss(); navigation.navigate("AdvancedTx"); }}
+        />
+      </Group>
+
+      <Sheet visible={showContacts} title="Contacts" onClose={() => setShowContacts(false)}>
+        {state.contacts.length === 0 && (
+          <Empty icon="book" title="No contacts yet">Save the addresses you send to, so you can pick them by name.</Empty>
+        )}
+        <Group>
+          {state.contacts.map((contact) => (
+            <Row
+              key={contact.id}
+              title={contact.name}
+              note={shortAddress(contact.address)}
+              noteMono
+              lead={<AccountSeal address={contact.address} />}
+              onPress={() => { setTo(contact.address); setShowContacts(false); }}
+            />
+          ))}
+        </Group>
+        <Group>
+          <Row title="Manage contacts" icon="edit-2" leads="in" onPress={() => { setShowContacts(false); navigation.navigate("Contacts"); }} />
+        </Group>
+      </Sheet>
+
+      <Sheet visible={showTokenPicker} title="What do you send?" onClose={() => setShowTokenPicker(false)}>
+        <Group>
+          {visibleTokens.map((asset) => (
+            <Row
+              key={asset.contract}
+              title={assetSymbol(asset)}
+              note={assetSubline(asset)}
+              value={formatBalance(state.assetBalances[asset.contract], asset.decimals)}
+              lead={<TokenAvatar contract={asset.contract} symbol={assetSymbol(asset)} icon={asset.icon} tracked size={34} />}
+              selected={asset.contract === activeToken}
+              onPress={() => { setSelectedToken(asset.contract); setShowTokenPicker(false); }}
+            />
+          ))}
+        </Group>
+      </Sheet>
+
+      <AppDialog
+        visible={unrecognizedRecipient != null}
+        title="Check the recipient"
+        message="This is neither a Xian address nor a contract name. Funds sent to a wrong recipient are lost."
+        onRequestClose={() => setUnrecognizedRecipient(null)}
+        actions={[
+          { title: "Cancel", variant: "secondary", onPress: () => setUnrecognizedRecipient(null) },
+          { title: "Send anyway", variant: "danger", onPress: handleConfirmUnrecognizedRecipient }
+        ]}
+      >
+        <Txt kind="mono">{unrecognizedRecipient}</Txt>
+      </AppDialog>
+    </Screen>
   );
 }
 
-function Row({ label, value, mono }: { label: string; value: string; mono?: boolean }) {
-  return (
-    <View style={styles.detailRow}>
-      <Text style={styles.detailLabel}>{label}</Text>
-      <Text style={[styles.detailValue, mono && styles.mono]}>{value}</Text>
-    </View>
-  );
-}
-
-function formatChi(value: number | null, chiRate: number | null): string {
-  if (value == null) return "Not provided";
-  const formatted = value.toLocaleString();
-  if (!chiRate) return formatted;
-  return `${formatted} (~${(value / chiRate).toLocaleString(undefined, { maximumFractionDigits: 8 })} XIAN)`;
-}
-
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: colors.bg0 },
-  scroll: { padding: 16, gap: 16, paddingBottom: 120 },
-  centered: { alignItems: "center", justifyContent: "center" },
-  sendingText: { color: colors.muted, marginTop: 16, fontSize: 14 },
-  stickyBottom: { position: "absolute", bottom: 0, left: 0, right: 0, padding: 16, paddingBottom: 24, backgroundColor: colors.bg0, borderTopWidth: 1, borderTopColor: colors.line, gap: 8 },
-  fieldLabel: { fontSize: 13, fontWeight: "500", color: colors.muted, marginBottom: 6 },
-  inputWithIcon: { position: "relative" },
-  inlineIconBtn: { position: "absolute", right: 10, top: 0, bottom: 0, justifyContent: "center", alignItems: "center", paddingHorizontal: 4 },
-  maxText: { fontSize: 10, fontWeight: "700", color: colors.accent, letterSpacing: 0.5 },
-  available: { fontSize: 12, color: colors.muted, marginTop: 4 },
-  detailRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", paddingVertical: 6 },
-  detailLabel: { fontSize: 13, color: colors.muted },
-  detailValue: { fontSize: 13, color: colors.fg, fontWeight: "500", maxWidth: "60%" },
-  mono: { fontFamily: "monospace" },
-  sectionLabelWrap: { paddingTop: 8 },
-  sectionLabel: { color: colors.muted, fontSize: 12, fontWeight: "700", textTransform: "uppercase" },
-  errorBanner: { backgroundColor: colors.dangerSoft, padding: 12, borderRadius: 12, borderWidth: 1, borderColor: colors.danger },
-  errorText: { fontSize: 13, color: colors.danger },
-  // Contact modal
-  modalOverlay: { flex: 1, backgroundColor: "rgba(0,0,0,0.6)", justifyContent: "flex-end" },
-  modalContent: { backgroundColor: colors.bg1, borderTopLeftRadius: 20, borderTopRightRadius: 20, maxHeight: "50%", padding: 16 },
-  modalHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 12 },
-  modalTitle: { fontSize: 16, fontWeight: "700", color: colors.fg },
-  unrecognizedAddress: { fontSize: 12, fontFamily: "monospace", color: colors.fg, backgroundColor: colors.bg2, borderRadius: 10, padding: 10 },
-  emptyText: { color: colors.muted, textAlign: "center", paddingVertical: 24 },
-  contactItem: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", padding: 14, borderBottomWidth: 1, borderBottomColor: colors.line },
-  contactName: { fontSize: 14, fontWeight: "500", color: colors.fg },
-  contactAddr: { fontSize: 11, fontFamily: "monospace", color: colors.muted },
-  // Token selector
-  tokenSelector: { flexDirection: "row", alignItems: "center", gap: 12, padding: 12, borderRadius: 12, backgroundColor: colors.bg2 },
-  tokenSelSym: { fontSize: 14, fontWeight: "600", color: colors.fg },
-  tokenSelName: { fontSize: 11, color: colors.muted },
-  // Token picker modal items
-  tokenPickerItem: { flexDirection: "row", alignItems: "center", gap: 12, padding: 14, borderBottomWidth: 1, borderBottomColor: colors.line },
-  tokenPickerActive: { backgroundColor: colors.accentSoft },
-  tokenPickerSym: { fontSize: 14, fontWeight: "600", color: colors.fg },
-  tokenPickerName: { fontSize: 11, color: colors.muted },
-});
+const useStyles = themed((colors) => ({
+  amount: { gap: 10 },
+  // Padded, not given a height: iOS would cut the placeholder.
+  amountInput: { fontFamily: fonts.display, fontSize: 28, letterSpacing: -1, paddingVertical: 17 },
+  token: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    padding: 13,
+    borderRadius: 13,
+    borderCurve: "continuous",
+    backgroundColor: colors.sunken
+  }
+}));

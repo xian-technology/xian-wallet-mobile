@@ -121,9 +121,8 @@ it("reviews a public withdrawal in exact XIAN with a capped public fee before si
   );
   await fireEvent.press(s.getByText("Review payment"));
   await s.findByText("0.00000013 XIAN");
-  expect(s.getByText(/Maximum fee · 456 chi/).props.children).toContain(
-    "f".repeat(64),
-  );
+  expect(s.getByText("456 chi")).toBeTruthy();
+  expect(s.getByText("f".repeat(64))).toBeTruthy();
   expect(mockRun).not.toHaveBeenCalledWith({ action: "approve", id: "review" });
   await fireEvent.press(s.getByText("Confirm and submit"));
   await s.findByText("Finalized");
@@ -296,7 +295,7 @@ it("estimates only a public allowance with explicit consent and reviews the nume
       recipient: "",
     },
   });
-  await s.findByText(/Maximum fee · 409 chi/);
+  await s.findByText("409 chi");
   expect(mockRun).not.toHaveBeenCalledWith({
     action: "approve",
     id: "estimated",

@@ -1,894 +1,123 @@
-import { AccountSecurity } from "../components/AccountSecurity";
 import React, { useEffect, useState } from "react";
-import {
-  View,
-  Text,
-  StyleSheet,
-  ScrollView,
-  TouchableOpacity,
-  ActivityIndicator,
-  Linking,
-  TextInput,
-} from "react-native";
-import * as Clipboard from "expo-clipboard";
+import { Linking, View } from "react-native";
 import Constants from "expo-constants";
-import { pickWalletBackup } from "../lib/pick-wallet-backup";
-import { File, Paths } from "expo-file-system";
-import * as Sharing from "expo-sharing";
-import { Feather } from "@expo/vector-icons";
-import { colors } from "../theme/colors";
-import { AppDialog, ConfirmDialog } from "../components/AppDialog";
 import { Button } from "../components/Button";
-import { Input } from "../components/Input";
-import { Card } from "../components/Card";
-import { useWallet } from "../lib/wallet-context";
-import { updateWalletState } from "../lib/storage";
-import { putNetwork } from "../lib/network-presets";
-import { parseWalletBackupJson } from "../lib/wallet-backup";
-import { assertRpcTransportAllowed } from "../lib/network-security";
-import { lightTap } from "../lib/haptics";
+import { Group, Row, ToggleRow } from "../components/Row";
+import { Screen } from "../components/Screen";
+import { Seal } from "../components/Seal";
+import { Txt } from "../components/Txt";
 import { getBiometricStatus, type BiometricStatus } from "../lib/biometrics";
+import { useTask } from "../lib/use-task";
+import { useWallet } from "../lib/wallet-context";
 import type { HomeTabScreenProps } from "../navigation/types";
+import { THEME_LABELS } from "./settings/AppearanceScreen";
 
-interface ConfirmDialogState {
-  title: string;
-  message: string;
-  confirmTitle: string;
-  onConfirm: () => Promise<void>;
-}
+const DOCS_URL = "https://docs.xian.technology/tools/xian-wallet-mobile";
 
+const UNKNOWN_BIOMETRICS: BiometricStatus = {
+  available: false,
+  enrolled: false,
+  label: "Biometric",
+  reason: "Could not be checked on this device."
+};
 
-interface TextDialogState {
-  title: string;
-  message: string;
-  placeholder: string;
-  value: string;
-}
+function BiometricRow() {
+  const { controller } = useWallet();
+  const { busy, run } = useTask();
+  const [status, setStatus] = useState<BiometricStatus | null>(null);
+  const [enabled, setEnabled] = useState(false);
 
-interface ExportDialogState {
-  title: string;
-  message: string;
-  value: string;
-  filename: string;
+  useEffect(() => {
+    if (!controller) return;
+    let current = true;
+    Promise.all([getBiometricStatus(), controller.isBiometricUnlockEnabled()])
+      .then(([found, on]) => {
+        if (!current) return;
+        setStatus(found);
+        setEnabled(on);
+      })
+      .catch(() => {
+        if (current) setStatus(UNKNOWN_BIOMETRICS);
+      });
+    return () => { current = false; };
+  }, [controller]);
+
+  if (!status) {
+    return <Row title="Biometric unlock" note="Checking this device…" icon="user-check" disabled />;
+  }
+  const toggle = () =>
+    run(async () => {
+      await (enabled ? controller?.disableBiometricUnlock() : controller?.enableBiometricUnlock());
+      setEnabled(!enabled);
+    }, `${status.label} unlock ${enabled ? "off" : "on"}.`);
+  return (
+    <ToggleRow
+      title={`${status.label} unlock`}
+      note={status.available ? "Instead of your password" : status.reason}
+      icon="user-check"
+      on={enabled}
+      // What is on can always be switched off.
+      disabled={busy || (!status.available && !enabled)}
+      onToggle={() => void toggle()}
+    />
+  );
 }
 
 export function SettingsScreen({ navigation }: HomeTabScreenProps<"Settings">) {
-  const { state, refresh, controller, showToast, setContacts, prefs, updatePrefs } = useWallet();
-  const [secretPassword, setSecretPassword] = useState("");
-  const [revealedSeed, setRevealedSeed] = useState<string | null>(null);
-  const [revealedKey, setRevealedKey] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [renamingIndex, setRenamingIndex] = useState<number | null>(null);
-  const [renameValue, setRenameValue] = useState("");
-  const [newContactName, setNewContactName] = useState("");
-  const [newContactAddr, setNewContactAddr] = useState("");
-  const [showContacts, setShowContacts] = useState(false);
-  const [backupPassword, setBackupPassword] = useState("");
-  const [editingNetwork, setEditingNetwork] = useState(false);
-  const [netName, setNetName] = useState("");
-  const [netRpcUrl, setNetRpcUrl] = useState("");
-  const [netDashboardUrl, setNetDashboardUrl] = useState("");
-  const [netChainId, setNetChainId] = useState("");
-  const [netAllowInsecureHttp, setNetAllowInsecureHttp] = useState(false);
-  const [confirmDialog, setConfirmDialog] = useState<ConfirmDialogState | null>(null);
-  const [confirmLoading, setConfirmLoading] = useState(false);
-  const [textDialog, setTextDialog] = useState<TextDialogState | null>(null);
-  const [textDialogLoading, setTextDialogLoading] = useState(false);
-  const [exportDialog, setExportDialog] = useState<ExportDialogState | null>(null);
+  const { state, controller, refresh, prefs } = useWallet();
+  const { busy, run } = useTask();
+  const explorer = state.dashboardUrl?.replace(/\/+$/, "");
+  const count = (items: unknown[]) => (items.length > 0 ? String(items.length) : undefined);
 
-  const [accountLoading, setAccountLoading] = useState(false);
-  const [biometricStatus, setBiometricStatus] = useState<BiometricStatus | null>(null);
-  const [biometricEnabled, setBiometricEnabled] = useState(false);
-  const [biometricLoading, setBiometricLoading] = useState(false);
-  const isMnemonic = state.seedSource === "mnemonic";
-  const activeAccount = state.accounts.find((a) => a.index === state.activeAccountIndex);
-  const activePreset = state.networkPresets.find((p) => p.id === state.activeNetworkId);
-
-  useEffect(() => {
-    let active = true;
-    const loadBiometricState = async () => {
-      if (!controller) return;
-      try {
-        const [status, enabled] = await Promise.all([
-          getBiometricStatus(),
-          controller.isBiometricUnlockEnabled(),
-        ]);
-        if (!active) return;
-        setBiometricStatus(status);
-        setBiometricEnabled(enabled);
-      } catch {
-        if (!active) return;
-        setBiometricStatus({
-          available: false,
-          enrolled: false,
-          label: "Biometric",
-          reason: "Biometric status could not be checked.",
-        });
-        setBiometricEnabled(false);
-      }
-    };
-    void loadBiometricState();
-    return () => {
-      active = false;
-    };
-  }, [controller]);
-
-  const runConfirmDialogAction = async () => {
-    if (!confirmDialog) return;
-    setConfirmLoading(true);
-    try {
-      await confirmDialog.onConfirm();
-      setConfirmDialog(null);
-    } finally {
-      setConfirmLoading(false);
-    }
-  };
-
-  const closeTextDialog = () => {
-    if (textDialogLoading) return;
-    setTextDialog(null);
-  };
-
-  const importWalletBackupJson = async (json: string) => {
-    if (!controller) return;
-    const backup = parseWalletBackupJson(json);
-    await controller.importWalletBackup(backup, backupPassword);
-    showToast("Wallet imported.", "success");
-    await refresh();
-  };
-
-  const submitTextDialog = async () => {
-    if (!textDialog) return;
-    const json = textDialog.value.trim();
-    if (!json) return;
-    setTextDialogLoading(true);
-    try {
-      await importWalletBackupJson(json);
-      setTextDialog(null);
-    } catch (e) {
-      showToast(
-        e instanceof Error ? e.message : "Import failed",
-        "danger"
-      );
-    } finally {
-      setTextDialogLoading(false);
-    }
-  };
-
-  const importJsonFromFile = async () => {
-    if (!backupPassword) {
-      showToast("Enter a password first.", "warning");
-      return;
-    }
-    try {
-      const backupFile = await pickWalletBackup();
-      if (!backupFile) return;
-      const json = backupFile.contents.trim();
-      if (!json) {
-        showToast("Selected file is empty.", "warning");
-        return;
-      }
-      await importWalletBackupJson(json);
-    } catch (e) {
-      showToast(
-        e instanceof Error ? e.message : "Import failed",
-        "danger"
-      );
-    }
-  };
-
-  const copyExportDialogValue = async () => {
-    if (!exportDialog) return;
-    await Clipboard.setStringAsync(exportDialog.value);
-    showToast("Copied to clipboard.", "success");
-  };
-
-  const shareExportDialogFile = async () => {
-    if (!exportDialog) return;
-    try {
-      const available = await Sharing.isAvailableAsync();
-      if (!available) {
-        showToast("File sharing is not available on this device.", "warning");
-        return;
-      }
-      const file = new File(Paths.cache, exportDialog.filename);
-      file.create({ overwrite: true, intermediates: true });
-      try {
-        file.write(exportDialog.value);
-        await Sharing.shareAsync(file.uri, {
-          mimeType: "application/json",
-          UTI: "public.json",
-          dialogTitle: exportDialog.title,
-        });
-      } finally {
-        if (file.exists) {
-          file.delete();
-        }
-      }
-    } catch (e) {
-      showToast(e instanceof Error ? e.message : "Export failed", "danger");
-    }
-  };
-
-  const startEditNetwork = () => {
-    if (!activePreset) return;
-    setNetName(activePreset.name);
-    setNetRpcUrl(activePreset.rpcUrl);
-    setNetDashboardUrl(activePreset.dashboardUrl ?? "");
-    setNetChainId(activePreset.chainId ?? "");
-    setNetAllowInsecureHttp(activePreset.allowInsecureHttp === true);
-    setEditingNetwork(true);
-  };
-
-  const handleSaveNetwork = async () => {
-    if (!netName.trim() || !netRpcUrl.trim()) {
-      showToast("Name and RPC URL are required.", "warning");
-      return;
-    }
-    if (!activePreset) return;
-    try {
-      assertRpcTransportAllowed(netRpcUrl.trim(), netAllowInsecureHttp);
-    } catch (e) {
-      showToast(e instanceof Error ? e.message : "Invalid network settings.", "danger");
-      return;
-    }
-    const preset = {
-      id: activePreset.id,
-      name: netName.trim(),
-      rpcUrl: netRpcUrl.trim(),
-      dashboardUrl: netDashboardUrl.trim() || undefined,
-      chainId: netChainId.trim() || undefined,
-      allowInsecureHttp: netAllowInsecureHttp,
-    };
-    await updateWalletState((ws) => putNetwork(ws, preset));
-    setEditingNetwork(false);
-    showToast("Network updated.", "success");
-    await refresh();
-  };
-
-  const handleRevealSeed = async () => {
-    if (!controller) return;
-    if (!secretPassword) {
-      setError("Enter your wallet password.");
-      return;
-    }
-    try {
-      setError(null);
-      setRevealedSeed(await controller.revealMnemonic(secretPassword));
-    } catch { setError("Invalid password."); }
-  };
-
-  const handleRevealKey = async () => {
-    if (!controller) return;
-    if (!secretPassword) {
-      setError("Enter your wallet password.");
-      return;
-    }
-    try {
-      setError(null);
-      setRevealedKey(await controller.revealPrivateKey(secretPassword));
-    } catch { setError("Invalid password."); }
-  };
-
-  const handleHideSecrets = () => {
-    setRevealedSeed(null);
-    setRevealedKey(null);
-    setSecretPassword("");
-    setError(null);
-  };
-
-  const handleToggleBiometricUnlock = async () => {
-    if (!controller || biometricLoading) return;
-    setBiometricLoading(true);
-    try {
-      const status = biometricStatus ?? await getBiometricStatus();
-      setBiometricStatus(status);
-      const label = status.label;
-      if (!biometricEnabled && !status.available) {
-        showToast(status.reason ?? "Biometric unlock is not available.", "warning");
-        return;
-      }
-      if (biometricEnabled) {
-        await controller.disableBiometricUnlock();
-        setBiometricEnabled(false);
-        showToast(`${label} unlock disabled.`, "success");
-      } else {
-        await controller.enableBiometricUnlock();
-        setBiometricEnabled(true);
-        showToast(`${label} unlock enabled.`, "success");
-      }
-    } catch (e) {
-      showToast(
-        e instanceof Error ? e.message : "Biometric setting could not be changed.",
-        "danger"
-      );
-    } finally {
-      setBiometricLoading(false);
-    }
-  };
-
-  const handleLock = async () => {
-    if (!controller) return;
-    await controller.lock();
-    await refresh();
-  };
-
-  const handleRemoveWallet = () => {
-    setConfirmDialog({
-      title: "Remove Wallet",
-      message: "This permanently removes the wallet. Make sure you have your recovery seed backed up.",
-      confirmTitle: "Remove",
-      onConfirm: async () => {
-        if (!controller) return;
-        await controller.removeWallet();
-        await refresh();
-      },
-    });
-  };
-
-  const handleAddAccount = async () => {
-    if (!controller) return;
-    setAccountLoading(true);
-    try {
-      await controller.addAccount();
-      showToast("Account added.", "success");
+  const lock = () =>
+    run(async () => {
+      await controller?.lock();
       await refresh();
-    } catch (e) {
-      showToast(e instanceof Error ? e.message : "Failed", "danger");
-    } finally {
-      setAccountLoading(false);
-    }
-  };
-
-  const handleRename = async (index: number) => {
-    if (!controller || !renameValue.trim()) return;
-    setAccountLoading(true);
-    try {
-      await controller.renameAccount(index, renameValue.trim());
-      setRenamingIndex(null);
-      setRenameValue("");
-      await refresh();
-    } catch (e) {
-      showToast(e instanceof Error ? e.message : "Failed", "danger");
-    } finally {
-      setAccountLoading(false);
-    }
-  };
-
-  const handleSwitchAccount = async (index: number) => {
-    if (!controller) return;
-    setAccountLoading(true);
-    try {
-      await controller.switchAccount(index);
-      showToast("Account switched.", "success");
-      await refresh();
-    } catch (e) {
-      showToast(e instanceof Error ? e.message : "Failed", "danger");
-    } finally {
-      setAccountLoading(false);
-    }
-  };
-
-  const handleRemoveAccount = (index: number) => {
-    setConfirmDialog({
-      title: "Remove Account",
-      message: "Keep a full wallet backup and any hybrid account backups before removing it.",
-      confirmTitle: "Remove",
-      onConfirm: async () => {
-        if (!controller) return;
-        await controller.removeAccount(index);
-        showToast("Account removed.", "info");
-        await refresh();
-      },
     });
-  };
-
-  const handleExport = async () => {
-    if (!controller || !backupPassword) return;
-    try {
-      const backup = await controller.exportWallet(backupPassword);
-      const json = JSON.stringify(backup, null, 2);
-      setExportDialog({
-        title: "Wallet Backup",
-        message: "This backup JSON is encrypted with the backup password.",
-        value: json,
-        filename: `xian-wallet-backup-${new Date().toISOString().slice(0, 10)}.json`,
-      });
-    } catch (e) {
-      showToast(e instanceof Error ? e.message : "Export failed", "danger");
-    }
-  };
-
-  const handleImport = async () => {
-    if (!backupPassword) {
-      showToast("Enter a password first.", "warning");
-      return;
-    }
-    setTextDialog({
-      title: "Import Backup",
-      message: "Paste the encrypted wallet backup JSON.",
-      placeholder: "Paste backup JSON",
-      value: "",
-    });
-  };
-
-  const handleAddContact = async () => {
-    if (!newContactName.trim() || !newContactAddr.trim()) return;
-    const contact = {
-      id: globalThis.crypto.randomUUID(),
-      name: newContactName.trim(),
-      address: newContactAddr.trim(),
-    };
-    await setContacts([...state.contacts, contact]);
-    setNewContactName("");
-    setNewContactAddr("");
-    showToast("Contact saved.", "success");
-  };
-
-  const handleDeleteContact = (id: string) => {
-    const contact = state.contacts.find((c) => c.id === id);
-    setConfirmDialog({
-      title: "Remove Contact",
-      message: contact ? `Remove ${contact.name} from your contacts?` : "Remove this contact?",
-      confirmTitle: "Remove",
-      onConfirm: async () => {
-        await setContacts(state.contacts.filter((c) => c.id !== id));
-        showToast("Contact removed.", "info");
-      },
-    });
-  };
 
   return (
-    <View style={styles.container}>
-      <ScrollView contentContainerStyle={styles.scroll}>
-        <AccountSecurity />
-        {/* Accounts */}
-        {(isMnemonic || state.accounts.length > 1) && (
-          <Card title="Accounts" subtitle={`${state.accounts.length} stored accounts.`}>
-            {accountLoading && (
-              <View style={styles.loadingOverlay}>
-                <ActivityIndicator size="small" color={colors.accent} />
-              </View>
-            )}
-            {state.accounts.map((a) => (
-              <View key={a.index} style={styles.accountRow}>
-                {renamingIndex === a.index ? (
-                  <View style={styles.renameRow}>
-                    <TextInput
-                      style={styles.renameInput}
-                      value={renameValue}
-                      onChangeText={setRenameValue}
-                      placeholder="Account name"
-                      placeholderTextColor={colors.muted}
-                      onSubmitEditing={() => handleRename(a.index)}
-                      autoFocus
-                      selectTextOnFocus
-                    />
-                    <TouchableOpacity style={styles.renameIconBtn} onPress={() => handleRename(a.index)}>
-                      <Feather name="check" size={18} color={colors.accent} />
-                    </TouchableOpacity>
-                    <TouchableOpacity style={styles.renameIconBtn} onPress={() => setRenamingIndex(null)}>
-                      <Feather name="x" size={18} color={colors.muted} />
-                    </TouchableOpacity>
-                  </View>
-                ) : (
-                  <>
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.accountName}>
-                        {a.name}
-                        {a.index === state.activeAccountIndex && <Text style={styles.activePill}> Active</Text>}
-                      </Text>
-                      <Text style={styles.accountAddr} numberOfLines={1}>{a.publicKey}</Text>
-                    </View>
-                    <View style={styles.accountActions}>
-                      {a.index !== state.activeAccountIndex && (
-                        <TouchableOpacity style={styles.actionPill} onPress={() => handleSwitchAccount(a.index)}>
-                          <Text style={styles.actionPillText}>Use</Text>
-                        </TouchableOpacity>
-                      )}
-                      <TouchableOpacity style={styles.actionPill} onPress={() => { setRenamingIndex(a.index); setRenameValue(a.name); }}>
-                        <Feather name="edit-2" size={14} color={colors.muted} />
-                      </TouchableOpacity>
-                      {a.index !== 0 && (
-                        <TouchableOpacity style={styles.actionPill} onPress={() => handleRemoveAccount(a.index)}>
-                          <Feather name="trash-2" size={14} color={colors.danger} />
-                        </TouchableOpacity>
-                      )}
-                    </View>
-                  </>
-                )}
-              </View>
-            ))}
-            <Button
-              title="Add Account"
-              variant="secondary"
-              onPress={handleAddAccount}
-              loading={accountLoading}
-              disabled={accountLoading || !isMnemonic}
-            />
-          </Card>
+    <Screen>
+      <Group title="Wallet">
+        <Row title="Accounts" icon="users" value={count(state.accounts)} leads="in" onPress={() => navigation.navigate("Accounts")} />
+        <Row title="Contacts" icon="book" value={count(state.contacts)} leads="in" onPress={() => navigation.navigate("Contacts")} />
+        <Row title="Private XIAN" icon="shield" leads="in" onPress={() => navigation.navigate("PrivatePayments", { section: "manage" })} />
+      </Group>
+      <Group title="Backup">
+        {state.seedSource === "mnemonic" && (
+          <Row
+            title="Recovery phrase"
+            icon="list"
+            attention={prefs.phraseUnsaved ? "Not saved yet" : undefined}
+            leads="in"
+            onPress={() => navigation.navigate("RecoveryPhrase")}
+          />
         )}
-
-        {/* Networks */}
-        <Card title="Networks" subtitle={state.activeNetworkName ?? "Local node"}>
-          {editingNetwork ? (
-            <>
-              <Input label="Name" value={netName} onChangeText={setNetName} placeholder="e.g. Mainnet" />
-              <Input label="RPC URL" value={netRpcUrl} onChangeText={setNetRpcUrl} placeholder="http://..." autoCapitalize="none" autoCorrect={false} />
-              <Input label="Dashboard URL" value={netDashboardUrl} onChangeText={setNetDashboardUrl} placeholder="http://... (optional)" autoCapitalize="none" autoCorrect={false} />
-              <Input label="Chain ID" value={netChainId} onChangeText={setNetChainId} placeholder="Optional, e.g. xian-local-1" autoCapitalize="none" />
-              <TouchableOpacity
-                style={styles.prefRow}
-                onPress={() => {
-                  lightTap();
-                  setNetAllowInsecureHttp((value) => !value);
-                }}
-              >
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.prefLabel}>Allow HTTP data transfers</Text>
-                  <Text style={styles.prefHint}>Use only for trusted local or private endpoints.</Text>
-                </View>
-                <Feather name={netAllowInsecureHttp ? "check-square" : "square"} size={18} color={netAllowInsecureHttp ? colors.warning : colors.muted} />
-              </TouchableOpacity>
-              <View style={styles.btnRow}>
-                <Button title="Save" variant="secondary" onPress={handleSaveNetwork} style={{ flex: 1 }} />
-                <Button title="Cancel" variant="ghost" onPress={() => setEditingNetwork(false)} style={{ flex: 1 }} />
-              </View>
-            </>
-          ) : (
-            <>
-              {activePreset && (
-                <>
-                  <DetailRow label="RPC URL" value={activePreset.rpcUrl} />
-                  <DetailRow label="Dashboard" value={activePreset.dashboardUrl ?? "-"} />
-                  <DetailRow label="Chain ID" value={activePreset.chainId ?? "-"} />
-                  <DetailRow label="Remote HTTP" value={activePreset.allowInsecureHttp ? "Allowed" : "Blocked"} />
-                </>
-              )}
-              <View style={styles.btnRow}>
-                <Button title="Edit" variant="secondary" onPress={startEditNetwork} style={{ flex: 1 }} />
-                <Button title="All Networks" variant="secondary" onPress={() => navigation.navigate("Networks")} style={{ flex: 1 }} />
-              </View>
-            </>
-          )}
-        </Card>
-
-        {/* Security */}
-        <Card title="Security" subtitle={isMnemonic ? "Seed-backed wallet." : "Private key wallet."}>
-          <TouchableOpacity
-            style={styles.prefRow}
-            onPress={handleToggleBiometricUnlock}
-            disabled={biometricLoading}
-          >
-            <View style={{ flex: 1, paddingRight: 12 }}>
-              <Text style={styles.prefLabel}>
-                {(biometricStatus?.label ?? "Biometric")} unlock
-              </Text>
-              <Text style={styles.prefHint}>
-                {biometricStatus?.available
-                  ? "Available on the lock screen."
-                  : biometricStatus?.reason ?? "Checking device support."}
-              </Text>
-            </View>
-            {biometricLoading ? (
-              <ActivityIndicator color={colors.accent} />
-            ) : (
-              <Feather
-                name={biometricEnabled ? "check-square" : "square"}
-                size={18}
-                color={biometricEnabled ? colors.accent : colors.muted}
-              />
-            )}
-          </TouchableOpacity>
-          {revealedSeed || revealedKey ? (
-            <>
-              {revealedSeed && (
-                <TouchableOpacity
-                  style={styles.secretBox}
-                  onPress={async () => {
-                    await Clipboard.setStringAsync(revealedSeed);
-                    showToast("Copied to clipboard.", "success");
-                  }}
-                >
-                  <Text style={styles.secretLabel}>Recovery Seed</Text>
-                  <Text style={styles.secretText}>{revealedSeed}</Text>
-                </TouchableOpacity>
-              )}
-              {revealedKey && (
-                <TouchableOpacity
-                  style={styles.secretBox}
-                  onPress={async () => {
-                    await Clipboard.setStringAsync(revealedKey);
-                    showToast("Copied to clipboard.", "success");
-                  }}
-                >
-                  <Text style={styles.secretLabel}>Private Key</Text>
-                  <Text style={styles.secretText}>{revealedKey}</Text>
-                </TouchableOpacity>
-              )}
-              <Button title="Hide" variant="secondary" onPress={handleHideSecrets} />
-            </>
-          ) : (
-            <>
-              <Input label="Password" secureTextEntry value={secretPassword} onChangeText={setSecretPassword} placeholder="Wallet password" />
-              <View style={styles.btnRow}>
-                {isMnemonic && <Button title="Show Seed" variant="secondary" onPress={handleRevealSeed} disabled={!secretPassword} style={{ flex: 1 }} />}
-                <Button title="Show Key" variant="secondary" onPress={handleRevealKey} disabled={!secretPassword} style={{ flex: 1 }} />
-              </View>
-              {error && <Text style={styles.errorText}>{error}</Text>}
-            </>
-          )}
-        </Card>
-
-        {/* Contacts */}
-        <Card title="Contacts">
-          {showContacts ? (
-            <>
-              {state.contacts.map((c) => (
-                <View key={c.id} style={styles.contactRow}>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.contactName}>{c.name}</Text>
-                    <Text style={styles.contactAddr} numberOfLines={1}>{c.address}</Text>
-                  </View>
-                  <TouchableOpacity style={styles.actionPill} onPress={() => handleDeleteContact(c.id)}>
-                    <Feather name="trash-2" size={14} color={colors.danger} />
-                  </TouchableOpacity>
-                </View>
-              ))}
-              <Input label="Name" value={newContactName} onChangeText={setNewContactName} placeholder="e.g. Alice" />
-              <Input label="Address" value={newContactAddr} onChangeText={setNewContactAddr} placeholder="Wallet address" autoCapitalize="none" />
-              <Button title="Save Contact" variant="secondary" onPress={handleAddContact} />
-              <Button title="Done" variant="ghost" onPress={() => setShowContacts(false)} />
-            </>
-          ) : (
-            <Button
-              title={state.contacts.length > 0 ? `Manage contacts (${state.contacts.length})` : "Add contacts"}
-              variant="secondary"
-              onPress={() => setShowContacts(true)}
-            />
-          )}
-        </Card>
-
-        {/* Appearance */}
-        <Card title="Appearance" subtitle="Customize the home screen.">
-          <View style={styles.prefRow}>
-            <Text style={styles.prefLabel}>Quick actions position</Text>
-            <View style={styles.prefToggle}>
-              <TouchableOpacity
-                style={[styles.prefOption, prefs.quickActionsPosition === "top" && styles.prefOptionActive]}
-                onPress={async () => { lightTap(); await updatePrefs({ quickActionsPosition: "top" }); }}
-              ><Text style={[styles.prefOptionText, prefs.quickActionsPosition === "top" && styles.prefOptionTextActive]}>Top</Text></TouchableOpacity>
-              <TouchableOpacity
-                style={[styles.prefOption, prefs.quickActionsPosition === "bottom" && styles.prefOptionActive]}
-                onPress={async () => { lightTap(); await updatePrefs({ quickActionsPosition: "bottom" }); }}
-              ><Text style={[styles.prefOptionText, prefs.quickActionsPosition === "bottom" && styles.prefOptionTextActive]}>Bottom</Text></TouchableOpacity>
-            </View>
-          </View>
-          <TouchableOpacity
-            style={styles.prefRow}
-            onPress={async () => { lightTap(); await updatePrefs({ hideQuickActionLabels: !prefs.hideQuickActionLabels }); }}
-          >
-            <Text style={styles.prefLabel}>Hide action labels</Text>
-            <Feather name={prefs.hideQuickActionLabels ? "check-square" : "square"} size={18} color={prefs.hideQuickActionLabels ? colors.accent : colors.muted} />
-          </TouchableOpacity>
-        </Card>
-
-        {/* Backup */}
-        <Card title="Backup" subtitle="Export or import wallet data.">
-          <Input label="Backup password" secureTextEntry value={backupPassword} onChangeText={setBackupPassword} placeholder="Backup password" />
-          <Button title="Export" variant="secondary" onPress={handleExport} />
-          <View style={styles.btnRow}>
-            <Button title="Import File" variant="secondary" onPress={importJsonFromFile} style={{ flex: 1 }} />
-            <Button title="Paste JSON" variant="secondary" onPress={handleImport} style={{ flex: 1 }} />
-          </View>
-        </Card>
-
-        {/* Actions */}
-        <Card>
-          {state.dashboardUrl && (
-            <Button
-              title="Open Explorer"
-              variant="secondary"
-              onPress={() => Linking.openURL(state.dashboardUrl!.replace(/\/+$/, ""))}
-            />
-          )}
-          <Button title="Lock Wallet" variant="secondary" onPress={handleLock} />
-          <Button title="Remove Wallet" variant="danger" onPress={handleRemoveWallet} />
-        </Card>
-
-        <Text style={styles.versionText}>v{Constants.expoConfig?.version ?? "?"}</Text>
-      </ScrollView>
-      <ConfirmDialog
-        visible={confirmDialog != null}
-        title={confirmDialog?.title ?? ""}
-        message={confirmDialog?.message ?? ""}
-        confirmTitle={confirmDialog?.confirmTitle ?? "Confirm"}
-        loading={confirmLoading}
-        onCancel={() => setConfirmDialog(null)}
-        onConfirm={runConfirmDialogAction}
-      />
-      <AppDialog
-        visible={textDialog != null}
-        title={textDialog?.title ?? ""}
-        message={textDialog?.message}
-        onRequestClose={closeTextDialog}
-        actions={[
-          {
-            title: "Cancel",
-            onPress: closeTextDialog,
-            variant: "secondary",
-            disabled: textDialogLoading,
-          },
-          {
-            title: "Import",
-            onPress: submitTextDialog,
-            loading: textDialogLoading,
-            disabled: !textDialog?.value.trim(),
-          },
-        ]}
-      >
-        <TextInput
-          style={styles.dialogTextInput}
-          value={textDialog?.value ?? ""}
-          onChangeText={(value) =>
-            setTextDialog((current) => current ? { ...current, value } : current)
-          }
-          placeholder={textDialog?.placeholder}
-          placeholderTextColor={colors.muted}
-          multiline
-          autoCapitalize="none"
-          autoCorrect={false}
-        />
-      </AppDialog>
-      <AppDialog
-        visible={exportDialog != null}
-        title={exportDialog?.title ?? ""}
-        message={exportDialog?.message}
-        onRequestClose={() => setExportDialog(null)}
-        contentStyle={styles.exportDialogContent}
-        actions={[
-          {
-            title: "Close",
-            onPress: () => setExportDialog(null),
-            variant: "secondary",
-          },
-          {
-            title: "Copy",
-            onPress: copyExportDialogValue,
-            variant: "secondary",
-          },
-          {
-            title: "Save File",
-            onPress: shareExportDialogFile,
-          },
-        ]}
-      >
-        <View style={styles.exportBox}>
-          <Text style={styles.exportText} selectable>
-            {exportDialog?.value ?? ""}
-          </Text>
-        </View>
-      </AppDialog>
-    </View>
+        <Row title="Private key" icon="key" leads="in" onPress={() => navigation.navigate("PrivateKey")} />
+        <Row title="Encrypted backup" icon="file-text" leads="in" onPress={() => navigation.navigate("Backup")} />
+      </Group>
+      <Group title="Security">
+        <BiometricRow />
+        <Row title="Auto-lock" icon="clock" value="After 5 minutes" />
+        <Row title="Hybrid account keys" icon="lock" leads="in" onPress={() => navigation.navigate("HybridKeys")} />
+      </Group>
+      <Group title="Network">
+        <Row title="Networks" icon="server" value={state.activeNetworkName} leads="in" onPress={() => navigation.navigate("Networks")} />
+        {explorer && <Row title="Block explorer" icon="globe" leads="out" onPress={() => void Linking.openURL(explorer)} />}
+      </Group>
+      <Group title="Preferences">
+        <Row title="Appearance" icon="droplet" value={THEME_LABELS[prefs.theme]} leads="in" onPress={() => navigation.navigate("Appearance")} />
+      </Group>
+      <Group title="About">
+        <Row title="Help and guides" icon="book-open" leads="out" onPress={() => void Linking.openURL(DOCS_URL)} />
+      </Group>
+      <View style={{ gap: 4 }}>
+        <Button title="Lock wallet" icon="lock" variant="secondary" loading={busy} onPress={() => void lock()} />
+        <Button title="Remove wallet" variant="ghost" onPress={() => navigation.navigate("RemoveWallet")} />
+      </View>
+      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 }}>
+        <Seal size={18} />
+        <Txt kind="note" tone="muted">{`Xian Wallet ${Constants.expoConfig?.version ?? ""}`}</Txt>
+      </View>
+    </Screen>
   );
 }
-
-function DetailRow({ label, value }: { label: string; value: string }) {
-  return (
-    <View style={styles.detailRow}>
-      <Text style={styles.detailLabel}>{label}</Text>
-      <Text style={styles.detailValue} numberOfLines={1} ellipsizeMode="middle">{value}</Text>
-    </View>
-  );
-}
-
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: colors.bg0 },
-  scroll: { padding: 16, gap: 16, paddingBottom: 40 },
-  accountRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    paddingVertical: 8,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.line,
-  },
-  renameRow: { flexDirection: "row", alignItems: "center", gap: 8, flex: 1 },
-  renameInput: {
-    flex: 1,
-    fontSize: 15,
-    color: colors.fg,
-    backgroundColor: colors.bg2,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: colors.line,
-    paddingVertical: 10,
-    paddingHorizontal: 14,
-  },
-  renameIconBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: 10,
-    backgroundColor: colors.bg2,
-    alignItems: "center" as const,
-    justifyContent: "center" as const,
-  },
-  accountName: { fontSize: 14, fontWeight: "600", color: colors.fg },
-  activePill: { fontSize: 11, fontWeight: "600", color: colors.accent },
-  accountAddr: { fontFamily: "monospace", fontSize: 11, color: colors.muted, marginTop: 2 },
-  accountActions: { flexDirection: "row", gap: 12 },
-  loadingOverlay: { alignItems: "center" as const, paddingVertical: 8 },
-  actionPill: {
-    paddingVertical: 4,
-    paddingHorizontal: 10,
-    borderRadius: 8,
-    backgroundColor: colors.bg2,
-  },
-  actionPillText: { fontSize: 12, fontWeight: "600" as const, color: colors.accent },
-  actionPillTextMuted: { fontSize: 14 },
-  linkText: { fontSize: 12, color: colors.accent, fontWeight: "600" },
-  mutedLink: { fontSize: 12, color: colors.muted, fontWeight: "600" },
-  dialogTextInput: {
-    minHeight: 180,
-    color: colors.fg,
-    backgroundColor: colors.bg2,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: colors.line,
-    paddingVertical: 12,
-    paddingHorizontal: 12,
-    textAlignVertical: "top",
-    fontFamily: "monospace",
-    fontSize: 12,
-    lineHeight: 18,
-  },
-  exportDialogContent: {
-    maxHeight: 420,
-  },
-  exportBox: {
-    backgroundColor: colors.bg2,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: colors.line,
-    padding: 12,
-  },
-  exportText: {
-    color: colors.fg,
-    fontFamily: "monospace",
-    fontSize: 11,
-    lineHeight: 17,
-  },
-  secretBox: {
-    backgroundColor: colors.bg0,
-    padding: 12,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: colors.line,
-  },
-  secretLabel: { fontSize: 12, fontWeight: "600", color: colors.warning, marginBottom: 6 },
-  secretText: { fontFamily: "monospace", fontSize: 12, lineHeight: 20, color: colors.fg },
-  btnRow: { flexDirection: "row", gap: 8 },
-  errorText: { fontSize: 13, color: colors.danger },
-  contactRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    paddingVertical: 8,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.line,
-  },
-  contactName: { fontSize: 14, fontWeight: "500", color: colors.fg },
-  contactAddr: { fontFamily: "monospace", fontSize: 11, color: colors.muted },
-  prefRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", paddingVertical: 8 },
-  prefLabel: { fontSize: 14, color: colors.fg },
-  prefHint: { fontSize: 11, color: colors.muted, marginTop: 3 },
-  prefToggle: { flexDirection: "row", backgroundColor: colors.bg2, borderRadius: 10, padding: 2 },
-  prefOption: { paddingVertical: 6, paddingHorizontal: 14, borderRadius: 8 },
-  prefOptionActive: { backgroundColor: colors.bg1 },
-  prefOptionText: { fontSize: 13, fontWeight: "600", color: colors.muted },
-  prefOptionTextActive: { color: colors.fg },
-  detailRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", paddingVertical: 6 },
-  detailLabel: { fontSize: 13, color: colors.muted },
-  detailValue: { fontSize: 13, fontFamily: "monospace", color: colors.fg, maxWidth: "65%" },
-  versionText: { fontSize: 11, color: colors.muted, textAlign: "center", opacity: 0.5, paddingBottom: 8 },
-});

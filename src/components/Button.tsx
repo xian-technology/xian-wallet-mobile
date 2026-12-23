@@ -1,113 +1,140 @@
 import React from "react";
-import {
-  TouchableOpacity,
-  Text,
-  StyleSheet,
-  ActivityIndicator,
-  type ViewStyle,
-} from "react-native";
-import { colors } from "../theme/colors";
+import { ActivityIndicator, Animated, Pressable, type StyleProp, type ViewStyle } from "react-native";
+import { Feather } from "@expo/vector-icons";
+import { PAPER, themed, useColors } from "../theme";
+import { usePressScale } from "./motion";
+import { Txt } from "./Txt";
 
-interface ButtonProps {
+export type FeatherName = React.ComponentProps<typeof Feather>["name"];
+
+export interface ButtonProps {
   title: string;
   onPress: () => void;
-  variant?: "primary" | "secondary" | "ghost" | "danger";
+  /** `sign` is for what the account's key signs; nothing else is red. */
+  variant?: "primary" | "sign" | "secondary" | "ghost" | "danger";
+  icon?: FeatherName;
+  small?: boolean;
   loading?: boolean;
   disabled?: boolean;
-  style?: ViewStyle;
+  style?: StyleProp<ViewStyle>;
 }
 
 export function Button({
   title,
   onPress,
   variant = "primary",
+  icon,
+  small = false,
   loading = false,
   disabled = false,
-  style,
+  style
 }: ButtonProps) {
-  const isDisabled = disabled || loading;
+  const colors = useColors();
+  const styles = useStyles();
+  const press = usePressScale();
+  const inactive = disabled || loading;
+  const text = {
+    primary: colors.bg,
+    sign: PAPER,
+    secondary: colors.ink,
+    ghost: colors.ink2,
+    danger: colors.bg
+  }[variant];
 
   return (
-    <TouchableOpacity
-      accessibilityRole="button"
-      accessibilityState={{ disabled: isDisabled, busy: loading }}
-      onPress={onPress}
-      disabled={isDisabled}
-      style={[
-        styles.base,
-        variant === "primary" && styles.primary,
-        variant === "secondary" && styles.secondary,
-        variant === "ghost" && styles.ghost,
-        variant === "danger" && styles.danger,
-        isDisabled && styles.disabled,
-        style,
-      ]}
-      activeOpacity={0.7}
-    >
-      {loading ? (
-        <ActivityIndicator
-          size="small"
-          color={variant === "primary" ? colors.accentText : colors.fg}
-        />
-      ) : (
-        <Text
-          style={[
-            styles.text,
-            variant === "primary" && styles.primaryText,
-            variant === "secondary" && styles.secondaryText,
-            variant === "ghost" && styles.ghostText,
-            variant === "danger" && styles.dangerText,
-          ]}
-        >
-          {title}
-        </Text>
-      )}
-    </TouchableOpacity>
+    <Animated.View style={[press.style, style]}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ disabled: inactive, busy: loading }}
+        onPress={onPress}
+        onPressIn={press.onPressIn}
+        onPressOut={press.onPressOut}
+        disabled={inactive}
+        style={({ pressed }) => [
+          styles.base,
+          styles[variant],
+          small && styles.small,
+          disabled && !loading && styles.disabled,
+          pressed && styles.pressed
+        ]}
+      >
+        {loading ? (
+          <ActivityIndicator size="small" color={text} />
+        ) : (
+          <>
+            {icon && <Feather name={icon} size={small ? 14 : 17} color={text} />}
+            <Txt kind={small ? "label" : "title"} numberOfLines={1} adjustsFontSizeToFit style={{ color: text }}>
+              {title}
+            </Txt>
+          </>
+        )}
+      </Pressable>
+    </Animated.View>
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themed((colors) => ({
   base: {
-    paddingVertical: 14,
-    paddingHorizontal: 24,
-    borderRadius: 999,
+    flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    minHeight: 48,
+    gap: 8,
+    minHeight: 52,
+    paddingHorizontal: 20,
+    borderRadius: 999,
+    borderCurve: "continuous"
   },
-  primary: {
-    backgroundColor: colors.accent,
-  },
-  secondary: {
-    backgroundColor: "transparent",
-    borderWidth: 1,
-    borderColor: colors.line,
-  },
-  ghost: {
-    backgroundColor: "transparent",
-  },
-  danger: {
-    backgroundColor: "transparent",
-    borderWidth: 1,
-    borderColor: "rgba(255, 77, 79, 0.3)",
-  },
-  disabled: {
-    opacity: 0.4,
-  },
-  text: {
-    fontSize: 15,
-    fontWeight: "600",
-  },
-  primaryText: {
-    color: colors.accentText,
-  },
-  secondaryText: {
-    color: colors.fg,
-  },
-  ghostText: {
-    color: colors.muted,
-  },
-  dangerText: {
-    color: colors.danger,
-  },
-});
+  small: { minHeight: 36, paddingHorizontal: 14 },
+  primary: { backgroundColor: colors.ink },
+  sign: { backgroundColor: colors.seal },
+  secondary: { borderWidth: 1, borderColor: colors.line2 },
+  ghost: {},
+  danger: { backgroundColor: colors.danger },
+  disabled: { opacity: 0.38 },
+  pressed: { opacity: 0.85 }
+}));
+
+interface IconButtonProps {
+  icon: FeatherName;
+  label: string;
+  onPress: () => void;
+  tone?: "muted" | "ink" | "danger";
+  disabled?: boolean;
+}
+
+/** A button of only an icon: the label is what a screen reader says. */
+export function IconButton({ icon, label, onPress, tone = "muted", disabled }: IconButtonProps) {
+  const colors = useColors();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ disabled: disabled === true }}
+      disabled={disabled}
+      onPress={onPress}
+      hitSlop={4}
+      style={({ pressed }) => ({
+        width: 40,
+        height: 40,
+        borderRadius: 20,
+        alignItems: "center",
+        justifyContent: "center",
+        opacity: disabled ? 0.4 : 1,
+        backgroundColor: pressed ? colors.line : "transparent"
+      })}
+    >
+      <Feather name={icon} size={19} color={colors[tone]} />
+    </Pressable>
+  );
+}
+
+/** A quiet way to act within a line of text. */
+export function TextButton({ title, onPress }: { title: string; onPress: () => void }) {
+  return (
+    <Pressable accessibilityRole="button" onPress={onPress} hitSlop={10}>
+      <Txt kind="label" style={{ textDecorationLine: "underline" }}>
+        {title}
+      </Txt>
+    </Pressable>
+  );
+}

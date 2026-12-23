@@ -139,6 +139,10 @@ export function removeAssetNetworkState(
   };
 }
 
+export function assetSymbol(asset: { contract: string; symbol?: string | null }): string {
+  return asset.symbol ?? asset.contract.slice(0, 6);
+}
+
 /** The asset's name next to its contract: names and symbols are free text any token can copy. */
 export function assetSubline(asset: { contract: string; name?: string | null }): string {
   const name = asset.name?.trim();

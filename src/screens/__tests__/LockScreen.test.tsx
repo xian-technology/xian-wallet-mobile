@@ -39,6 +39,7 @@ describe("LockScreen", () => {
     mockUnlockWithBiometrics.mockImplementation(async () => undefined);
     mockRemoveWallet.mockImplementation(async () => undefined);
     mockUseWallet.mockReturnValue({
+      state: {},
       refresh: mockRefresh,
       controller: {
         unlock: mockUnlock,

@@ -1,30 +1,28 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import {
-  ActivityIndicator,
-  Image,
-  ScrollView,
-  StyleSheet,
-  Switch,
-  Text,
-  View,
-} from "react-native";
+import { Image, View } from "react-native";
 import * as Clipboard from "expo-clipboard";
 import {
   CameraView,
   useCameraPermissions,
   type BarcodeScanningResult,
 } from "expo-camera";
-import { Feather } from "@expo/vector-icons";
 import {
   parseXianDappAction,
   type XianDappPolicyArgumentScope
 } from "@xian-tech/provider";
 
-import { AppDialog } from "../components/AppDialog";
+import { AppDialog, ConfirmDialog } from "../components/AppDialog";
+import { Banner, Empty, type Tone } from "../components/Banner";
+import { Button, IconButton } from "../components/Button";
+import { Card, Fact } from "../components/Card";
+import { CODE_INPUT, Input } from "../components/Input";
+import { Enter } from "../components/motion";
+import { Group, Row, ToggleRow } from "../components/Row";
+import { Screen } from "../components/Screen";
+import { Sheet } from "../components/Sheet";
+import { Txt } from "../components/Txt";
 import { UnusedChiBanner } from "../components/UnusedChiBanner";
-import { Button } from "../components/Button";
-import { Input } from "../components/Input";
-import { colors } from "../theme/colors";
+import { RADIUS, themed } from "../theme";
 import { useWallet } from "../lib/wallet-context";
 import { removeTrustedDappPolicy } from "../lib/storage";
 import { revealHiddenCharacters } from "../lib/signing-policy";
@@ -47,12 +45,12 @@ import {
   type WalletConnectSessionSummary,
 } from "../lib/walletconnect";
 
-function formatTimestamp(value?: number): string {
-  return value ? new Date(value).toLocaleString() : "No expiry";
+function formatTimestamp(value: number): string {
+  return new Date(value).toLocaleString();
 }
 
 function shortTopic(topic: string): string {
-  return topic.length > 14 ? `${topic.slice(0, 8)}...${topic.slice(-4)}` : topic;
+  return topic.length > 14 ? `${topic.slice(0, 8)}…${topic.slice(-4)}` : topic;
 }
 
 function requestTitle(request: DappSessionRequest): string {
@@ -80,7 +78,7 @@ function requestPayload(request: DappSessionRequest): { text: string; revealed: 
 
 function verificationNotice(verification: WalletConnectVerification | undefined): {
   text: string;
-  tone: "ok" | "warning" | "danger";
+  tone: Tone;
 } {
   const origin = verification?.origin ?? "an unknown site";
   switch (verification?.status) {
@@ -103,7 +101,7 @@ function verificationNotice(verification: WalletConnectVerification | undefined)
 
 function VerificationNotice({ verification }: { verification?: WalletConnectVerification }) {
   const notice = verificationNotice(verification);
-  return <Text style={[styles.checkNotice, styles[`checkNotice_${notice.tone}`]]}>{notice.text}</Text>;
+  return <Banner tone={notice.tone}>{notice.text}</Banner>;
 }
 
 function policySessionName(
@@ -122,6 +120,7 @@ function sessionInitial(session: WalletConnectSessionSummary): string {
 }
 
 function ConnectedAppIcon({ session }: { session: WalletConnectSessionSummary }) {
+  const styles = useStyles();
   const [imageFailed, setImageFailed] = useState(false);
   const [imageLoaded, setImageLoaded] = useState(false);
 
@@ -131,9 +130,9 @@ function ConnectedAppIcon({ session }: { session: WalletConnectSessionSummary })
   }, [session.icon]);
 
   return (
-    <View style={styles.iconFallback}>
+    <View style={styles.iconFrame}>
       {!imageLoaded || imageFailed ? (
-        <Text style={styles.iconInitial}>{sessionInitial(session)}</Text>
+        <Txt kind="title">{sessionInitial(session)}</Txt>
       ) : null}
       {session.icon && !imageFailed ? (
         <Image
@@ -148,6 +147,7 @@ function ConnectedAppIcon({ session }: { session: WalletConnectSessionSummary })
 }
 
 export function AppsScreen() {
+  const styles = useStyles();
   const { state, refresh, showToast } = useWallet();
   const [wcState, setWcState] = useState<WalletConnectRuntimeState>(() =>
     getWalletConnectState()
@@ -161,6 +161,7 @@ export function AppsScreen() {
   const [scannerVisible, setScannerVisible] = useState(false);
   const [manualPairingVisible, setManualPairingVisible] = useState(false);
   const [scanned, setScanned] = useState(false);
+  const [disconnecting, setDisconnecting] = useState<WalletConnectSessionSummary | null>(null);
   const [cameraPermission, requestCameraPermission] = useCameraPermissions();
 
   const syncWalletConnectState = useCallback(() => {
@@ -314,6 +315,7 @@ export function AppsScreen() {
       await disconnectWalletConnectSession(session.topic);
       await refresh();
       syncWalletConnectState();
+      setDisconnecting(null);
       showToast("App disconnected.", "success");
     } catch (error) {
       showToast(error instanceof Error ? error.message : String(error), "danger");
@@ -333,139 +335,82 @@ export function AppsScreen() {
     }
   }
 
+  const rejectActiveProposal = () => { if (activeProposal) void rejectProposal(activeProposal); };
+  const rejectActiveRequest = () => { if (activeRequest) void rejectRequest(activeRequest); };
+  const trustToggle = (scope: XianDappPolicyArgumentScope) => () => setTrustScope(trustScope === scope ? null : scope);
+
   return (
-    <>
-      <ScrollView style={styles.container} contentContainerStyle={styles.content}>
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>WalletConnect</Text>
-          {!wcState.configured ? (
-            <View style={styles.notice}>
-              <Feather name="alert-circle" size={18} color={colors.warning} />
-              <Text style={styles.noticeText}>
-                Set EXPO_PUBLIC_WALLETCONNECT_PROJECT_ID to enable mobile dapp
-                connections.
-              </Text>
-            </View>
+    <Screen>
+      {!wcState.configured && (
+        <Banner tone="warning">This build cannot connect to apps: it was made without a WalletConnect project ID.</Banner>
+      )}
+
+      {wcState.sessions.length === 0 ? (
+        <Empty icon="grid" title="No connected apps">
+          {wcState.configured ? "Open WalletConnect in an app and scan the code it shows." : "Apps you connect show up here."}
+        </Empty>
+      ) : (
+        <Group title="Connected">
+          {wcState.sessions.map((session) => (
+            <Row
+              key={session.topic}
+              title={session.name}
+              note={session.url ?? shortTopic(session.topic)}
+              lead={<ConnectedAppIcon session={session} />}
+              end={<IconButton icon="log-out" label={`Disconnect ${session.name}`} onPress={() => setDisconnecting(session)} />}
+            />
+          ))}
+        </Group>
+      )}
+
+      {wcState.configured && (
+        <View style={styles.connect}>
+          <Button title="Scan QR" icon="maximize" onPress={() => void openScanner()} />
+          {manualPairingVisible ? (
+            <Enter style={styles.connect}>
+              <Input
+                {...CODE_INPUT}
+                mono
+                label="WalletConnect URI"
+                value={uri}
+                onChangeText={setUri}
+                placeholder="wc:..."
+                end={<Button title="Paste" variant="secondary" small onPress={() => void pasteUri()} />}
+              />
+              <Button title="Pair" variant="secondary" onPress={() => void pair()} loading={busy === "pair"} disabled={!uri.trim()} />
+            </Enter>
           ) : (
-            <>
-              <Button title="Scan QR" onPress={openScanner} />
-              {!manualPairingVisible ? (
-                <Button
-                  title="Paste WalletConnect URI"
-                  variant="ghost"
-                  onPress={() => setManualPairingVisible(true)}
-                />
-              ) : (
-                <View style={styles.manualPairing}>
-                  <Input
-                    label="WalletConnect URI"
-                    value={uri}
-                    onChangeText={setUri}
-                    autoCapitalize="none"
-                    autoCorrect={false}
-                    placeholder="wc:..."
-                  />
-                  <View style={styles.row}>
-                    <Button title="Paste" variant="secondary" onPress={pasteUri} style={styles.rowButton} />
-                    <Button
-                      title="Pair"
-                      onPress={pair}
-                      loading={busy === "pair"}
-                      disabled={!uri.trim()}
-                      style={styles.rowButton}
-                    />
-                  </View>
-                </View>
-              )}
-            </>
+            <Button title="Paste WalletConnect URI" variant="ghost" onPress={() => setManualPairingVisible(true)} />
           )}
         </View>
+      )}
 
-        <View style={styles.section}>
-          <View style={styles.sectionHeader}>
-            <Text style={styles.sectionTitle}>Connected Apps</Text>
-            <Text style={styles.count}>{wcState.sessions.length}</Text>
-          </View>
-          {wcState.sessions.length === 0 ? (
-            <Text style={styles.empty}>No connected apps.</Text>
-          ) : (
-            wcState.sessions.map((session) => (
-              <View key={session.topic} style={styles.sessionRow}>
-                <ConnectedAppIcon session={session} />
-                <View style={styles.sessionBody}>
-                  <Text style={styles.sessionName}>{session.name}</Text>
-                  <Text style={styles.meta} numberOfLines={1}>
-                    {session.url ?? shortTopic(session.topic)}
-                  </Text>
-                </View>
-                <Button
-                  title="Disconnect"
-                  variant="secondary"
-                  onPress={() => void disconnect(session)}
-                  loading={busy === `disconnect-${session.topic}`}
-                  style={styles.smallButton}
-                />
-              </View>
-            ))
-          )}
-        </View>
+      <Group title={policies.length > 0 ? "Approved without asking" : undefined}>
+        {policies.map((policy) => (
+          <Row
+            key={policy.id}
+            title={policy.contract && policy.function ? `${policy.contract}.${policy.function}` : policy.label ?? "Rule for an app"}
+            note={[
+              `${policySessionName(policy.origin, wcState.sessions)} on ${policy.chainId}`,
+              policy.argumentScope === "any" ? "Any arguments" : "These exact arguments",
+              policy.expiresAt ? `Until ${formatTimestamp(policy.expiresAt)}` : "No expiry",
+              policy.lastUsedAt && `Last used ${formatTimestamp(policy.lastUsedAt)}`
+            ].filter(Boolean).join("\n")}
+            noteLines={5}
+            end={
+              <Button
+                title="Revoke"
+                variant="secondary"
+                small
+                onPress={() => void revokePolicy(policy.id)}
+                loading={busy === `policy-${policy.id}`}
+              />
+            }
+          />
+        ))}
+      </Group>
 
-        <View style={styles.section}>
-          <View style={styles.sectionHeader}>
-            <Text style={styles.sectionTitle}>Auto-Approval Rules</Text>
-            <Text style={styles.count}>{policies.length}</Text>
-          </View>
-          {policies.length === 0 ? (
-            <Text style={styles.empty}>No trusted transaction rules.</Text>
-          ) : (
-            policies.map((policy) => (
-              <View key={policy.id} style={styles.policyRow}>
-                <View style={styles.policyBody}>
-                  <Text style={styles.policyTitle}>
-                    {policy.contract && policy.function
-                      ? `${policy.contract}.${policy.function}`
-                      : policy.label ?? "Dapp rule"}
-                  </Text>
-                  <Text style={styles.meta}>
-                    {policySessionName(policy.origin, wcState.sessions)} · {policy.chainId}
-                  </Text>
-                  <Text style={styles.meta}>
-                    {policy.argumentScope === "any"
-                      ? "Any arguments"
-                      : `Exact arguments${policy.kwargs ? ` (${Object.keys(policy.kwargs).length})` : ""}`}
-                  </Text>
-                  <Text style={styles.meta}>
-                    {formatTimestamp(policy.expiresAt)}
-                    {policy.lastUsedAt ? ` · Used ${formatTimestamp(policy.lastUsedAt)}` : ""}
-                  </Text>
-                </View>
-                <Button
-                  title="Revoke"
-                  variant="danger"
-                  onPress={() => void revokePolicy(policy.id)}
-                  loading={busy === `policy-${policy.id}`}
-                  style={styles.smallButton}
-                />
-              </View>
-            ))
-          )}
-        </View>
-      </ScrollView>
-
-      <AppDialog
-        visible={scannerVisible}
-        title="Scan WalletConnect QR"
-        message="Point the camera at a WalletConnect QR code."
-        onRequestClose={() => setScannerVisible(false)}
-        actions={[
-          {
-            title: "Close",
-            variant: "secondary",
-            onPress: () => setScannerVisible(false),
-          },
-        ]}
-        contentStyle={styles.scannerContent}
-      >
+      <Sheet visible={scannerVisible} title="Scan the code" message="Point the camera at the WalletConnect code of the app." onClose={() => setScannerVisible(false)}>
         {cameraPermission?.granted ? (
           <CameraView
             style={styles.camera}
@@ -474,136 +419,98 @@ export function AppsScreen() {
             onBarcodeScanned={scanned ? undefined : (result) => void handleBarcodeScanned(result)}
           />
         ) : (
-          <Text style={styles.empty}>Camera permission is not available.</Text>
+          <Banner tone="warning">The wallet may not use the camera.</Banner>
         )}
-      </AppDialog>
+      </Sheet>
+
+      <ConfirmDialog
+        visible={disconnecting !== null}
+        title={`Disconnect ${disconnecting?.name ?? "app"}?`}
+        message="It can no longer see your address or ask you to sign. You can connect it again."
+        confirmTitle="Disconnect"
+        loading={busy === `disconnect-${disconnecting?.topic}`}
+        onCancel={() => setDisconnecting(null)}
+        onConfirm={() => { if (disconnecting) void disconnect(disconnecting); }}
+      />
 
       <AppDialog
         visible={Boolean(activeProposal)}
-        title="Connect app"
-        message={
-          activeProposal
-            ? `${activeProposal.name} wants to connect to this wallet.`
-            : undefined
-        }
-        onRequestClose={() => activeProposal && void rejectProposal(activeProposal)}
+        title={`Connect ${activeProposal?.name ?? "app"}?`}
+        message="It will see your address and can ask you to sign. It cannot move funds without your approval."
+        onRequestClose={rejectActiveProposal}
         actions={[
-          {
-            title: "Reject",
-            variant: "secondary",
-            onPress: () => activeProposal && void rejectProposal(activeProposal),
-            disabled: busy != null,
-          },
+          { title: "Reject", variant: "secondary", onPress: rejectActiveProposal, disabled: busy != null },
           {
             title: "Connect",
-            onPress: () => activeProposal && void approveProposal(activeProposal),
-            loading: activeProposal ? busy === `proposal-${activeProposal.id}` : false,
-          },
+            onPress: () => { if (activeProposal) void approveProposal(activeProposal); },
+            loading: activeProposal ? busy === `proposal-${activeProposal.id}` : false
+          }
         ]}
       >
         {activeProposal ? (
-          <View style={styles.dialogStack}>
+          <>
             <VerificationNotice verification={activeProposal.verification} />
-            <Text style={styles.meta}>{activeProposal.url}</Text>
-            <Text style={styles.dialogLabel}>Chains</Text>
-            <Text style={styles.dialogValue}>
-              {activeProposal.chains.join(", ")}
-            </Text>
-            <Text style={styles.dialogLabel}>Methods</Text>
-            <Text style={styles.dialogValue}>
-              {activeProposal.methods.join(", ")}
-            </Text>
-          </View>
+            <Card>
+              {activeProposal.url && <Fact label="Site" value={activeProposal.url} />}
+              <Fact label="Networks" value={activeProposal.chains.join(", ")} mono />
+              <Fact label="May ask for" value={activeProposal.methods.join(", ")} mono />
+            </Card>
+          </>
         ) : null}
       </AppDialog>
 
       <AppDialog
         visible={Boolean(activeRequest) && !broadTrustRequest}
-        title="Approve request"
-        message={
-          activeRequest
-            ? `${activeRequest.sessionName} requests ${activeRequest.request.method}.`
-            : undefined
-        }
-        onRequestClose={() => activeRequest && void rejectRequest(activeRequest)}
+        title="Approve request?"
+        message={activeRequest ? `${activeRequest.sessionName} asks for your signature.` : undefined}
+        onRequestClose={rejectActiveRequest}
         actions={[
-          {
-            title: "Reject",
-            variant: "secondary",
-            onPress: () => activeRequest && void rejectRequest(activeRequest),
-            disabled: busy != null,
-          },
+          { title: "Reject", variant: "secondary", onPress: rejectActiveRequest, disabled: busy != null },
           {
             title: "Approve",
-            onPress: () => activeRequest && void approveRequest(activeRequest),
-            loading: activeRequest ? busy === `request-${activeRequest.id}` : false,
-          },
+            variant: "sign",
+            onPress: () => { if (activeRequest) void approveRequest(activeRequest); },
+            loading: activeRequest ? busy === `request-${activeRequest.id}` : false
+          }
         ]}
       >
         {activeRequest ? (
-          <View style={styles.dialogStack}>
+          <>
             <VerificationNotice verification={activeRequest.verification} />
-            <Text style={styles.dialogLabel}>Request</Text>
-            <Text style={styles.dialogValue}>{requestTitle(activeRequest)}</Text>
-            <Text style={styles.dialogLabel}>Network</Text>
-            <Text style={styles.dialogValue}>
-              {activeRequest.chainId ?? "Active wallet network"}
-            </Text>
-            {activeRequest.chi !== undefined ? (
-              <>
-                <Text style={styles.dialogLabel}>Chi</Text>
-                <Text style={styles.dialogValue}>{activeRequest.chi ?? "Not estimated"}</Text>
-                {activeRequest.chi != null && activeRequest.chiEstimate ? (
-                  <UnusedChiBanner
-                    supplied={Number(activeRequest.chi)}
-                    estimate={activeRequest.chiEstimate}
-                    chiRate={activeRequest.chiRate ?? null}
-                  />
-                ) : null}
-              </>
+            {activePayload?.revealed ? <Banner tone="danger">{HIDDEN_CHARACTERS_WARNING}</Banner> : null}
+            <Card>
+              <Fact label="Request" value={requestTitle(activeRequest)} mono />
+              <Fact label="Method" value={activeRequest.request.method} mono />
+              <Fact label="Network" value={activeRequest.chainId ?? "Active wallet network"} />
+              {activeRequest.chi !== undefined && <Fact label="Chi limit" value={String(activeRequest.chi ?? "Not estimated")} />}
+            </Card>
+            {activeRequest.chi != null && activeRequest.chiEstimate ? (
+              <UnusedChiBanner
+                supplied={Number(activeRequest.chi)}
+                estimate={activeRequest.chiEstimate}
+                chiRate={activeRequest.chiRate ?? null}
+              />
             ) : null}
+            <Card title="What you sign">
+              <Txt kind="mono" tone="ink2">{activePayload?.text}</Txt>
+            </Card>
             {activeRequest.trustSuggestion ? (
-              <View style={styles.trustChoiceStack}>
-                <View style={styles.trustRow}>
-                  <View style={styles.trustText}>
-                    <Text style={styles.dialogValue}>
-                      {activeRequest.trustSuggestion.label}
-                    </Text>
-                    <Text style={styles.meta}>
-                      {activeRequest.trustSuggestion.description}
-                    </Text>
-                  </View>
-                  <Switch
-                    value={trustScope === "exact"}
-                    onValueChange={(enabled) => setTrustScope(enabled ? "exact" : null)}
-                    trackColor={{ false: colors.bg2, true: colors.accentDim }}
-                    thumbColor={trustScope === "exact" ? colors.accent : colors.muted}
-                  />
-                </View>
-                <View style={styles.trustRow}>
-                  <View style={styles.trustText}>
-                    <Text style={styles.dialogValue}>
-                      {activeRequest.trustSuggestion.broadLabel}
-                    </Text>
-                    <Text style={styles.meta}>
-                      {activeRequest.trustSuggestion.broadDescription}
-                    </Text>
-                  </View>
-                  <Switch
-                    value={trustScope === "any"}
-                    onValueChange={(enabled) => setTrustScope(enabled ? "any" : null)}
-                    trackColor={{ false: colors.bg2, true: colors.dangerSoft }}
-                    thumbColor={trustScope === "any" ? colors.danger : colors.muted}
-                  />
-                </View>
-              </View>
+              <Group title="Next time">
+                <ToggleRow
+                  title={activeRequest.trustSuggestion.label}
+                  note={activeRequest.trustSuggestion.description}
+                  on={trustScope === "exact"}
+                  onToggle={trustToggle("exact")}
+                />
+                <ToggleRow
+                  title={activeRequest.trustSuggestion.broadLabel}
+                  note={activeRequest.trustSuggestion.broadDescription}
+                  on={trustScope === "any"}
+                  onToggle={trustToggle("any")}
+                />
+              </Group>
             ) : null}
-            {activePayload?.revealed ? (
-              <Text style={[styles.checkNotice, styles.checkNotice_danger]}>{HIDDEN_CHARACTERS_WARNING}</Text>
-            ) : null}
-            <Text style={styles.dialogLabel}>Payload</Text>
-            <Text style={styles.payload}>{activePayload?.text}</Text>
-          </View>
+          </>
         ) : null}
       </AppDialog>
 
@@ -613,247 +520,25 @@ export function AppsScreen() {
         message={broadTrustRequest?.trustSuggestion?.broadWarning}
         onRequestClose={() => setBroadTrustRequest(null)}
         actions={[
-          {
-            title: "Cancel",
-            variant: "secondary",
-            onPress: () => setBroadTrustRequest(null),
-            disabled: busy != null,
-          },
+          { title: "Cancel", variant: "secondary", onPress: () => setBroadTrustRequest(null), disabled: busy != null },
           {
             title: "Enable",
             variant: "danger",
-            onPress: () =>
-              broadTrustRequest &&
-              void approveRequest(broadTrustRequest, "any", {
-                confirmedBroad: true,
-              }),
-            loading: broadTrustRequest
-              ? busy === `request-${broadTrustRequest.id}`
-              : false,
-          },
+            onPress: () => { if (broadTrustRequest) void approveRequest(broadTrustRequest, "any", { confirmedBroad: true }); },
+            loading: broadTrustRequest ? busy === `request-${broadTrustRequest.id}` : false
+          }
         ]}
       >
-        {broadTrustRequest?.trustSuggestion ? (
-          <View style={styles.dialogStack}>
-            <Text style={styles.dialogLabel}>Rule</Text>
-            <Text style={styles.dialogValue}>
-              {broadTrustRequest.trustSuggestion.broadLabel}
-            </Text>
-          </View>
-        ) : null}
+        {broadTrustRequest?.trustSuggestion ? <Txt kind="title">{broadTrustRequest.trustSuggestion.broadLabel}</Txt> : null}
       </AppDialog>
-
-      {busy && busy !== "pair" ? (
-        <View pointerEvents="none" style={styles.busyOverlay}>
-          <ActivityIndicator color={colors.accent} />
-        </View>
-      ) : null}
-    </>
+    </Screen>
   );
 }
 
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: colors.bg0,
-  },
-  content: {
-    padding: 16,
-    gap: 18,
-  },
-  section: {
-    gap: 12,
-  },
-  sectionHeader: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-  },
-  sectionTitle: {
-    fontSize: 16,
-    fontWeight: "700",
-    color: colors.fg,
-  },
-  count: {
-    color: colors.muted,
-    fontSize: 12,
-    fontWeight: "700",
-  },
-  row: {
-    flexDirection: "row",
-    gap: 10,
-  },
-  rowButton: {
-    flex: 1,
-  },
-  manualPairing: {
-    gap: 10,
-  },
-  notice: {
-    flexDirection: "row",
-    gap: 10,
-    padding: 12,
-    borderRadius: 12,
-    backgroundColor: colors.warningSoft,
-    borderWidth: 1,
-    borderColor: "rgba(250, 173, 20, 0.18)",
-  },
-  noticeText: {
-    flex: 1,
-    color: colors.fg,
-    fontSize: 13,
-    lineHeight: 18,
-  },
-  empty: {
-    color: colors.muted,
-    fontSize: 13,
-    paddingVertical: 6,
-  },
-  sessionRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-    padding: 12,
-    borderRadius: 14,
-    backgroundColor: colors.bg1,
-    borderWidth: 1,
-    borderColor: colors.line,
-  },
-  icon: {
-    width: 36,
-    height: 36,
-    borderRadius: 10,
-    position: "absolute",
-  },
-  iconPending: {
-    opacity: 0,
-  },
-  iconFallback: {
-    width: 36,
-    height: 36,
-    borderRadius: 10,
-    alignItems: "center",
-    justifyContent: "center",
-    overflow: "hidden",
-    backgroundColor: colors.accentSoft,
-  },
-  iconInitial: {
-    color: colors.accent,
-    fontSize: 14,
-    fontWeight: "700",
-  },
-  sessionBody: {
-    flex: 1,
-    minWidth: 0,
-  },
-  sessionName: {
-    color: colors.fg,
-    fontSize: 14,
-    fontWeight: "700",
-  },
-  meta: {
-    color: colors.muted,
-    fontSize: 12,
-    lineHeight: 17,
-  },
-  smallButton: {
-    paddingHorizontal: 14,
-    minHeight: 40,
-  },
-  policyRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-    padding: 12,
-    borderRadius: 14,
-    backgroundColor: colors.bg1,
-    borderWidth: 1,
-    borderColor: colors.line,
-  },
-  policyBody: {
-    flex: 1,
-    minWidth: 0,
-    gap: 2,
-  },
-  policyTitle: {
-    color: colors.fg,
-    fontSize: 14,
-    fontWeight: "700",
-  },
-  dialogStack: {
-    gap: 8,
-  },
-  scannerContent: {
-    maxHeight: 420,
-  },
-  camera: {
-    height: 340,
-    borderRadius: 14,
-    overflow: "hidden",
-  },
-  dialogLabel: {
-    color: colors.muted,
-    fontSize: 12,
-    fontWeight: "700",
-    textTransform: "uppercase",
-    marginTop: 4,
-  },
-  dialogValue: {
-    color: colors.fg,
-    fontSize: 14,
-    lineHeight: 20,
-  },
-  trustChoiceStack: {
-    gap: 8,
-  },
-  trustRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-    padding: 12,
-    borderRadius: 12,
-    backgroundColor: colors.bg2,
-    borderWidth: 1,
-    borderColor: colors.line,
-  },
-  trustText: {
-    flex: 1,
-    gap: 3,
-  },
-  checkNotice: {
-    fontSize: 13,
-    lineHeight: 18,
-    fontWeight: "600",
-    padding: 10,
-    borderRadius: 10,
-    overflow: "hidden",
-  },
-  checkNotice_ok: {
-    color: colors.fg,
-    backgroundColor: colors.bg2,
-  },
-  checkNotice_warning: {
-    color: colors.warning,
-    backgroundColor: colors.warningSoft,
-  },
-  checkNotice_danger: {
-    color: colors.danger,
-    backgroundColor: colors.dangerSoft,
-  },
-  payload: {
-    color: colors.fg,
-    fontSize: 12,
-    lineHeight: 17,
-    fontFamily: "Courier",
-    padding: 12,
-    borderRadius: 12,
-    backgroundColor: colors.bg2,
-    borderWidth: 1,
-    borderColor: colors.line,
-  },
-  busyOverlay: {
-    ...StyleSheet.absoluteFill,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-});
+const useStyles = themed((colors) => ({
+  connect: { gap: 10 },
+  iconFrame: { width: 38, height: 38, borderRadius: 11, overflow: "hidden", alignItems: "center", justifyContent: "center", backgroundColor: colors.sunken },
+  icon: { width: 38, height: 38 },
+  iconPending: { position: "absolute", opacity: 0 },
+  camera: { height: 320, borderRadius: RADIUS, overflow: "hidden" }
+}));

@@ -1,26 +1,25 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import {
-  View,
-  Text,
-  StyleSheet,
-  KeyboardAvoidingView,
-  Platform,
-  Image,
-  TouchableOpacity,
-  ActivityIndicator,
-} from "react-native";
-import { colors } from "../theme/colors";
+import { View } from "react-native";
+import { AddressChip } from "../components/Address";
+import { ConfirmDialog } from "../components/AppDialog";
+import { Banner } from "../components/Banner";
 import { Button } from "../components/Button";
 import { Input } from "../components/Input";
-import { ConfirmDialog } from "../components/AppDialog";
+import { Pulse } from "../components/motion";
+import { Screen, useInsets } from "../components/Screen";
+import { Seal, Watermark } from "../components/Seal";
+import { Txt } from "../components/Txt";
 import { useWallet } from "../lib/wallet-context";
 import { errorTap, successTap } from "../lib/haptics";
 import { getBiometricStatus } from "../lib/biometrics";
+import { useColors } from "../theme";
 
 const MAX_BIOMETRIC_UNLOCK_FAILURES = 5;
 
 export function LockScreen() {
-  const { refresh, controller } = useWallet();
+  const { state, refresh, controller } = useWallet();
+  const { top } = useInsets();
+  const { bg } = useColors();
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
   const [biometricLoading, setBiometricLoading] = useState(false);
@@ -80,7 +79,7 @@ export function LockScreen() {
       await refresh();
     } catch {
       errorTap();
-      setError("Invalid password.");
+      setError("That password is not right.");
     } finally {
       setLoading(false);
     }
@@ -126,150 +125,69 @@ export function LockScreen() {
     void handleBiometricUnlock();
   }, [biometricChecked, biometricLoading, handleBiometricUnlock, useBiometricOnly]);
 
+  const removeWallet = async () => {
+    if (!controller) return;
+    setRemoving(true);
+    try {
+      await controller.removeWallet();
+      setConfirmRemove(false);
+      await refresh();
+    } finally {
+      setRemoving(false);
+    }
+  };
+
+  const waiting = !biometricChecked || (useBiometricOnly && biometricLoading);
+  const askPassword = biometricChecked && !useBiometricOnly;
+  const seal = <Seal size={76} />;
+
   return (
-    <KeyboardAvoidingView
-      style={styles.container}
-      behavior={Platform.OS === "ios" ? "padding" : undefined}
-    >
-      <View style={styles.inner}>
-        <Image source={require("../../assets/xian-logo.png")} style={styles.logo} />
-        <Text style={styles.heading}>Xian Wallet</Text>
-        <Text style={styles.sub}>
-          {!biometricChecked
-            ? "Checking unlock options."
-            : useBiometricOnly
-            ? biometricLoading
-              ? `Confirm ${biometricLabel} to unlock.`
-              : `Unlock with ${biometricLabel}.`
-            : "Enter your password to unlock."}
-        </Text>
-
-        {(!biometricChecked || (useBiometricOnly && biometricLoading)) && (
-          <ActivityIndicator color={colors.accent} />
-        )}
-
-        {biometricChecked && !useBiometricOnly && (
-          <View style={styles.inputWrap}>
-            <Input
-              secureTextEntry
-              value={password}
-              onChangeText={setPassword}
-              placeholder="Password"
-              onSubmitEditing={handleUnlock}
-              returnKeyType="go"
-            />
-          </View>
-        )}
-
-        {error && (
-          <View style={styles.errorBanner}>
-            <Text style={styles.errorText}>{error}</Text>
-          </View>
-        )}
-
-        {biometricChecked && !useBiometricOnly && (
-          <View style={styles.inputWrap}>
-            <Button title="Unlock" onPress={handleUnlock} loading={loading} />
-          </View>
-        )}
-
-        {biometricChecked && useBiometricOnly && biometricFailureCount > 0 && !biometricLoading && (
-          <TouchableOpacity
-            style={styles.retryLink}
-            onPress={handleBiometricUnlock}
-          >
-            <Text style={styles.retryText}>Try {biometricLabel} again</Text>
-          </TouchableOpacity>
-        )}
-
-        <TouchableOpacity
-          style={styles.forgotLink}
-          onPress={() => setConfirmRemove(true)}
-        >
-          <Text style={styles.forgotText}>Forgot password? Remove wallet</Text>
-        </TouchableOpacity>
-        <ConfirmDialog
-          visible={confirmRemove}
-          title="Remove Wallet"
-          message="This will permanently remove the wallet and all data. Are you sure?"
-          confirmTitle="Remove"
-          loading={removing}
-          onCancel={() => setConfirmRemove(false)}
-          onConfirm={async () => {
-            if (!controller) return;
-            setRemoving(true);
-            try {
-              await controller.removeWallet();
-              setConfirmRemove(false);
-              await refresh();
-            } finally {
-              setRemoving(false);
-            }
-          }}
-        />
-      </View>
-    </KeyboardAvoidingView>
+    <View style={{ flex: 1, overflow: "hidden", paddingTop: top, backgroundColor: bg }}>
+      <Screen
+        footer={
+          <>
+            {error && <Banner tone="danger">{error}</Banner>}
+            {askPassword && (
+              <>
+                <Input
+                  accessibilityLabel="Password"
+                  secureTextEntry
+                  autoFocus
+                  value={password}
+                  onChangeText={setPassword}
+                  placeholder="Password"
+                  onSubmitEditing={handleUnlock}
+                  returnKeyType="go"
+                />
+                <Button title="Unlock" onPress={handleUnlock} loading={loading} />
+              </>
+            )}
+            {useBiometricOnly && biometricFailureCount > 0 && !waiting && (
+              <Button title={`Try ${biometricLabel} again`} onPress={() => void handleBiometricUnlock()} />
+            )}
+            <Button title="Forgot your password?" variant="ghost" onPress={() => setConfirmRemove(true)} />
+          </>
+        }
+      >
+        <View style={{ flex: 1, alignItems: "center", justifyContent: "center", gap: 16 }}>
+          <Watermark size={420} style={{ top: -40, right: -150 }} />
+          {waiting ? <Pulse>{seal}</Pulse> : seal}
+          <Txt kind="display" style={{ marginTop: 8 }}>Xian Wallet</Txt>
+          <Txt tone="muted" center>
+            {askPassword ? "Enter your password to unlock." : biometricChecked ? `Confirm ${biometricLabel} to unlock.` : "One moment…"}
+          </Txt>
+          {state.publicKey && <AddressChip address={state.publicKey} />}
+        </View>
+      </Screen>
+      <ConfirmDialog
+        visible={confirmRemove}
+        title="Start over?"
+        message="Nobody can reset your password. You can remove this wallet and import it again with your recovery phrase, private key or backup file. Without one of them the funds are lost."
+        confirmTitle="Remove"
+        loading={removing}
+        onCancel={() => setConfirmRemove(false)}
+        onConfirm={() => void removeWallet()}
+      />
+    </View>
   );
 }
-
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: colors.bg0,
-    justifyContent: "center",
-  },
-  inner: {
-    padding: 24,
-    gap: 20,
-    alignItems: "center",
-  },
-  logo: {
-    width: 64,
-    height: 64,
-    resizeMode: "contain",
-  },
-  heading: {
-    fontSize: 28,
-    fontWeight: "800",
-    color: colors.fg,
-    textAlign: "center",
-  },
-  sub: {
-    fontSize: 14,
-    color: colors.muted,
-    textAlign: "center",
-  },
-  inputWrap: {
-    width: "100%",
-  },
-  errorBanner: {
-    backgroundColor: colors.dangerSoft,
-    padding: 12,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: colors.danger,
-    width: "100%",
-  },
-  errorText: {
-    fontSize: 13,
-    color: colors.danger,
-  },
-  retryLink: {
-    paddingVertical: 8,
-    paddingHorizontal: 12,
-  },
-  retryText: {
-    fontSize: 14,
-    fontWeight: "700",
-    color: colors.accent,
-    textAlign: "center",
-  },
-  forgotLink: {
-    marginTop: 8,
-    alignItems: "center" as const,
-  },
-  forgotText: {
-    fontSize: 12,
-    color: colors.muted,
-  },
-});

@@ -34,7 +34,8 @@ export function PrivateEngine({
     <DomWebView
       ref={view}
       source={{ uri }}
-      containerStyle={{ width: 1, height: 1, flex: 0 }}
+      // Out of the page's layout and all but clear: it has nothing to show.
+      containerStyle={{ position: "absolute", width: 1, height: 1, flex: 0, opacity: 0.01 }}
       style={{ width: 1, height: 1 }}
       pointerEvents="none"
       accessible={false}

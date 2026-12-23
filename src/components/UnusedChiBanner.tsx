@@ -1,9 +1,8 @@
 import React from "react";
-import { StyleSheet, Text, View } from "react-native";
-import { Feather } from "@expo/vector-icons";
 
+import { formatNumber } from "../lib/format";
 import { unusedChiCost, unusedChiWarning } from "../lib/unused-chi";
-import { colors } from "../theme/colors";
+import { Banner } from "./Banner";
 import { Button } from "./Button";
 
 /**
@@ -28,30 +27,20 @@ export function UnusedChiBanner({
   if (!estimate || !cost || !warning) {
     return null;
   }
-  const high = cost.severity === "high";
   return (
-    <View testID="unused-chi-banner" style={[styles.banner, high ? styles.danger : styles.caution]}>
-      <View style={styles.row}>
-        <Feather name="alert-triangle" size={14} color={high ? colors.danger : colors.warning} />
-        <Text accessibilityRole="alert" style={styles.text}>
-          {warning}
-        </Text>
-      </View>
-      {onUseEstimate ? (
+    <Banner
+      testID="unused-chi-banner"
+      tone={cost.severity === "high" ? "danger" : "warning"}
+      action={onUseEstimate && (
         <Button
-          title={`Use estimate (${estimate.supply.toLocaleString()} chi)`}
+          title={`Use estimate (${formatNumber(estimate.supply)} chi)`}
           variant="secondary"
+          small
           onPress={onUseEstimate}
         />
-      ) : null}
-    </View>
+      )}
+    >
+      {warning}
+    </Banner>
   );
 }
-
-const styles = StyleSheet.create({
-  banner: { padding: 12, borderRadius: 12, borderWidth: 1, gap: 10 },
-  caution: { backgroundColor: colors.warningSoft, borderColor: colors.warning },
-  danger: { backgroundColor: colors.dangerSoft, borderColor: colors.danger },
-  row: { flexDirection: "row", gap: 8, alignItems: "flex-start" },
-  text: { flex: 1, fontSize: 13, lineHeight: 18, color: colors.fg },
-});

@@ -1,3 +1,5 @@
+import { formatNumber } from "./format";
+
 /**
  * What a chi limit costs beyond what the call needs. Since execution revision
  * 14 a paid transaction pays the chi it uses plus half of the chi it supplies
@@ -38,9 +40,16 @@ export function unusedChiCost(input: { supplied: number; estimated: number }): U
 /** A chi amount with its approximate XIAN cost at `chiRate` chi per XIAN. */
 export function formatChiWithXian(value: number | bigint | null, chiRate: number | null): string {
   if (value == null) return "Not provided";
-  const formatted = value.toLocaleString();
+  const formatted = formatNumber(value);
   if (typeof value !== "number" || !chiRate) return formatted;
-  return `${formatted} (~${(value / chiRate).toLocaleString(undefined, { maximumFractionDigits: 8 })} XIAN)`;
+  return `${formatted} (~${formatNumber(value / chiRate)} XIAN)`;
+}
+
+/** What a fee fact says: its XIAN first, the chi it stands for behind. */
+export function formatFee(chi: number | bigint | null, chiRate: number | null): string {
+  if (chi == null) return "Not provided";
+  const amount = `${formatNumber(chi)} chi`;
+  return typeof chi === "number" && chiRate ? `${formatNumber(chi / chiRate)} XIAN (${amount})` : amount;
 }
 
 /** The sentence that tells the user what the unused chi costs, or null when nothing does. */
@@ -49,10 +58,10 @@ export function unusedChiWarning(cost: UnusedChiCost, chiRate: number | null): s
     return null;
   }
   const extra = formatChiWithXian(cost.extraChi, chiRate);
-  const needed = `${cost.estimated.toLocaleString()} chi`;
+  const needed = `${formatNumber(cost.estimated)} chi`;
   if (cost.severity === "high") {
-    const multiple = Math.round(cost.supplied / cost.estimated).toLocaleString();
+    const multiple = formatNumber(Math.round(cost.supplied / cost.estimated));
     return `This chi limit is ${multiple}x what the call needs (${needed}). Half of unused chi is charged: about ${extra} extra.`;
   }
-  return `This chi limit leaves ${cost.unused.toLocaleString()} chi unused. Half of unused chi is charged: about ${extra} more than the call needs (${needed}).`;
+  return `This chi limit leaves ${formatNumber(cost.unused)} chi unused. Half of unused chi is charged: about ${extra} more than the call needs (${needed}).`;
 }

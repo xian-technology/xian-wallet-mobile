@@ -1,464 +1,294 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
+import { BackHandler, View } from "react-native";
 import * as Clipboard from "expo-clipboard";
-import { pickWalletBackup } from "../lib/pick-wallet-backup";
-import {
-  View,
-  Text,
-  StyleSheet,
-  ScrollView,
-  TouchableOpacity,
-  KeyboardAvoidingView,
-  Platform,
-  Image,
-} from "react-native";
-import { Feather } from "@expo/vector-icons";
-import { colors } from "../theme/colors";
-import { Button } from "../components/Button";
-import { Input } from "../components/Input";
-import { Card } from "../components/Card";
-import { useWallet } from "../lib/wallet-context";
-import { parseWalletBackupJson } from "../lib/wallet-backup";
+import { Banner } from "../components/Banner";
+import { Button, IconButton } from "../components/Button";
+import { Disclosure } from "../components/Disclosure";
+import { Input, SECRET_INPUT } from "../components/Input";
+import { Enter } from "../components/motion";
+import { NetworkFields, networkFromDraft, type NetworkDraft } from "../components/NetworkFields";
+import { Phrase } from "../components/Phrase";
+import { Group, Row } from "../components/Row";
+import { Screen, useInsets } from "../components/Screen";
+import { Seal, Watermark } from "../components/Seal";
+import { Txt } from "../components/Txt";
 import { lightTap } from "../lib/haptics";
+import { pickWalletBackup } from "../lib/pick-wallet-backup";
+import { parseWalletBackupJson } from "../lib/wallet-backup";
+import { useWallet } from "../lib/wallet-context";
+import { GUTTER, useColors } from "../theme";
 
-type Mode = "create" | "seed" | "key" | "backup";
-const SETUP_FORM_MIN_HEIGHT = 470;
-/** A typed seed or key must not reach the keyboard's dictionary, spelling service or autofill. */
-const SECRET_INPUT = {
-  autoCapitalize: "none", autoComplete: "off", autoCorrect: false, spellCheck: false,
-} as const;
+type Form = "create" | "phrase" | "key" | "backup";
+type Step = "welcome" | "import" | Form;
 
-export function SetupScreen() {
-  const { refresh, controller } = useWallet();
-  const [mode, setMode] = useState<Mode>("create");
+const FORMS: Record<Form, { title: string; lead: string; submit: string }> = {
+  create: {
+    title: "Create wallet",
+    lead: "Your password unlocks the wallet on this device. Next you save a recovery phrase that restores it anywhere.",
+    submit: "Create wallet"
+  },
+  phrase: {
+    title: "Recovery phrase",
+    lead: "Enter the 12 or 24 words in their order, separated by spaces.",
+    submit: "Import recovery phrase"
+  },
+  key: {
+    title: "Private key",
+    lead: "Brings back this one account. It has no recovery phrase, so keep the key.",
+    submit: "Import private key"
+  },
+  backup: {
+    title: "Backup file",
+    lead: "Restores accounts, networks and assets from an encrypted backup.",
+    submit: "Import backup"
+  }
+};
+
+const MIN_PASSWORD_LENGTH = 6;
+
+const LOCAL_NETWORK: NetworkDraft = {
+  name: "Local node",
+  chainId: "",
+  rpcUrl: "http://127.0.0.1:26657",
+  dashboardUrl: "http://127.0.0.1:8080",
+  allowInsecureHttp: false
+};
+
+/** One step of the way to a wallet: it can be left again unless `onBack` is missing. */
+function StepPage({ title, lead, onBack, footer, children }: {
+  title: string;
+  lead: string;
+  onBack?: () => void;
+  footer?: React.ReactNode;
+  children: React.ReactNode;
+}) {
+  const { top } = useInsets();
+  const { bg } = useColors();
+  return (
+    <View style={{ flex: 1, paddingTop: top, backgroundColor: bg }}>
+      <Screen footer={footer}>
+        {onBack ? <View style={{ marginLeft: -11 }}><IconButton icon="arrow-left" label="Back" tone="ink" onPress={onBack} /></View> : <View style={{ height: 22 }} />}
+        <Enter key={title} style={{ gap: 18 }}>
+          <View style={{ gap: 8 }}>
+            <Txt kind="display">{title}</Txt>
+            <Txt tone="muted">{lead}</Txt>
+          </View>
+          {children}
+        </Enter>
+      </Screen>
+    </View>
+  );
+}
+
+function Welcome({ go }: { go: (step: Step) => void }) {
+  const { top, bottom } = useInsets();
+  const { bg } = useColors();
+  return (
+    <View style={{ flex: 1, overflow: "hidden", backgroundColor: bg, padding: GUTTER, paddingTop: top + GUTTER, paddingBottom: Math.max(bottom, GUTTER) }}>
+      <Watermark size={470} style={{ top: 30, right: -170 }} />
+      <View style={{ flex: 1, justifyContent: "center", gap: 14 }}>
+        <Enter kind="stamp" style={{ alignSelf: "flex-start", marginBottom: 12 }}><Seal size={84} /></Enter>
+        <Enter order={3}><Txt kind="display" style={{ fontSize: 40, lineHeight: 44, letterSpacing: -1.7 }}>Xian Wallet</Txt></Enter>
+        <Enter order={4}><Txt tone="muted" style={{ maxWidth: 290 }}>Your keys stay on this device, encrypted with your password.</Txt></Enter>
+      </View>
+      <Enter order={6} style={{ gap: 10 }}>
+        <Button title="Create wallet" onPress={() => go("create")} />
+        <Button title="I already have a wallet" variant="secondary" onPress={() => go("import")} />
+      </Enter>
+    </View>
+  );
+}
+
+function ImportChoices({ go }: { go: (step: Step) => void }) {
+  return (
+    <StepPage title="Import wallet" lead="What did you save from your wallet?" onBack={() => go("welcome")}>
+      <Group>
+        <Row title="Recovery phrase" note="12 or 24 words" icon="list" leads="in" onPress={() => go("phrase")} />
+        <Row title="Private key" note="64 characters, one account" icon="key" leads="in" onPress={() => go("key")} />
+        <Row title="Backup file" note="The encrypted file this wallet exports" icon="file-text" leads="in" onPress={() => go("backup")} />
+      </Group>
+    </StepPage>
+  );
+}
+
+function PhrasePage({ phrase, onDone }: { phrase: string; onDone: (saved: boolean) => void }) {
+  const { showToast } = useWallet();
+  const [covered, setCovered] = useState(true);
+  const copy = async () => {
+    lightTap();
+    await Clipboard.setStringAsync(phrase);
+    showToast("Copied. Other apps can read the clipboard.", "warning");
+  };
+  return (
+    <StepPage
+      title="Save your recovery phrase"
+      lead="These words are the only way back in if you lose this device or forget your password. Write them down in order and never share them."
+      footer={
+        <View style={{ flexDirection: "row", gap: 10 }}>
+          <Button title="Later" variant="secondary" style={{ flex: 1 }} onPress={() => onDone(false)} />
+          <Button title="I saved it" disabled={covered} style={{ flex: 1 }} onPress={() => onDone(true)} />
+        </View>
+      }
+    >
+      <Phrase phrase={phrase} onUncover={covered ? () => setCovered(false) : undefined} />
+      {!covered && <Button title="Copy" icon="copy" variant="ghost" onPress={() => void copy()} />}
+    </StepPage>
+  );
+}
+
+function SetupForm({ form, onBack, onPhrase }: { form: Form; onBack: () => void; onPhrase: (phrase: string) => void }) {
+  const { refresh, controller, updatePrefs } = useWallet();
   const [password, setPassword] = useState("");
-  const [confirmPassword, setConfirmPassword] = useState("");
-  const [mnemonic, setMnemonic] = useState("");
-  const [privateKey, setPrivateKey] = useState("");
-  const [backupJson, setBackupJson] = useState("");
-  const [backupFileName, setBackupFileName] = useState<string | null>(null);
+  const [repeated, setRepeated] = useState("");
+  const [secret, setSecret] = useState("");
+  const [fileName, setFileName] = useState<string | null>(null);
+  const [network, setNetwork] = useState(LOCAL_NETWORK);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [generatedMnemonic, setGeneratedMnemonic] = useState<string | null>(null);
-  const [networkExpanded, setNetworkExpanded] = useState(false);
-  const [networkName, setNetworkName] = useState("Local node");
-  const [networkChainId, setNetworkChainId] = useState("");
-  const [networkRpcUrl, setNetworkRpcUrl] = useState("http://127.0.0.1:26657");
-  const [networkDashboardUrl, setNetworkDashboardUrl] = useState("http://127.0.0.1:8080");
-  const [networkAllowInsecureHttp, setNetworkAllowInsecureHttp] = useState(false);
+  // What was wrong is being put right.
+  useEffect(() => setError(null), [secret, password, repeated]);
+  const text = FORMS[form];
+  const isBackup = form === "backup";
 
-  const handleCreate = async () => {
+  const problem = (): string | null => {
+    if (form !== "create" && !secret.trim()) return `Enter your ${text.title.toLowerCase()}.`;
+    if (!password) return isBackup ? "Enter the backup password." : "Choose a password.";
+    if (isBackup) return null;
+    if (password.length < MIN_PASSWORD_LENGTH) return `Use at least ${MIN_PASSWORD_LENGTH} characters for the password.`;
+    return password === repeated ? null : "The passwords do not match.";
+  };
+
+  const makeWallet = async (wallet: NonNullable<typeof controller>): Promise<string | undefined> => {
+    if (isBackup) {
+      await wallet.importWalletBackup(parseWalletBackupJson(secret.trim()), password);
+      return undefined;
+    }
+    const { name, ...rest } = networkFromDraft(network);
+    const { mnemonic } = await wallet.createWallet({
+      password,
+      ...rest,
+      rpcUrl: rest.rpcUrl || undefined,
+      networkName: name || undefined,
+      ...(form === "phrase" && { mnemonic: secret.trim() }),
+      ...(form === "key" && { privateKey: secret.trim() })
+    });
+    return mnemonic;
+  };
+
+  const submit = async () => {
     if (!controller) return;
-    if (!password) {
-      setError(mode === "backup" ? "Enter the backup password." : "Enter a wallet password.");
-      return;
-    }
-    if (mode !== "backup" && password.length < 6) {
-      setError("Password must be at least 6 characters.");
-      return;
-    }
-    if (mode === "create" && password !== confirmPassword) {
-      setError("Passwords do not match.");
-      return;
-    }
-
+    const found = problem();
+    setError(found);
+    if (found) return;
     setLoading(true);
-    setError(null);
-
     try {
-      if (mode === "backup") {
-        const backup = parseWalletBackupJson(backupJson.trim());
-        await controller.importWalletBackup(backup, password);
-        await refresh();
-        return;
-      }
-
-      const opts: Parameters<typeof controller.createWallet>[0] = {
-        password,
-        networkName: networkName.trim() || undefined,
-        chainId: networkChainId.trim() || undefined,
-        rpcUrl: networkRpcUrl.trim() || undefined,
-        dashboardUrl: networkDashboardUrl.trim() || undefined,
-        allowInsecureHttp: networkAllowInsecureHttp,
-      };
-      if (mode === "seed") {
-        opts.mnemonic = mnemonic.trim();
-      } else if (mode === "key") {
-        opts.privateKey = privateKey.trim();
-      }
-
-      const result = await controller.createWallet(opts);
-      if (result.mnemonic) {
-        setGeneratedMnemonic(result.mnemonic);
+      const mnemonic = await makeWallet(controller);
+      // Whoever typed the words in has them already.
+      const phrase = form === "create" ? mnemonic : undefined;
+      // Remembered before the words are shown: the reminder outlives a closed app.
+      await updatePrefs({ phraseUnsaved: phrase !== undefined });
+      if (phrase) {
+        onPhrase(phrase);
       } else {
         await refresh();
       }
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to create wallet");
+      setError(e instanceof Error ? e.message : "The wallet could not be created.");
     } finally {
       setLoading(false);
     }
   };
 
-  const importBackupFile = async () => {
+  const chooseFile = async () => {
     try {
-      const backupFile = await pickWalletBackup();
-      if (!backupFile) return;
-      const json = backupFile.contents.trim();
-      if (!json) {
-        setError("Selected file is empty.");
-        return;
-      }
+      const file = await pickWalletBackup();
+      if (!file) return;
+      const json = file.contents.trim();
+      if (!json) throw new Error("The file is empty.");
       parseWalletBackupJson(json);
-      setBackupJson(json);
-      setBackupFileName(backupFile.name ?? "backup file");
+      setSecret(json);
+      setFileName(file.name ?? "backup file");
       setError(null);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Import failed");
-      setBackupFileName(null);
+      setError(e instanceof Error ? e.message : "The file could not be read.");
+      setFileName(null);
     }
   };
 
-  if (generatedMnemonic) {
-    return (
-      <View style={styles.container}>
-        <ScrollView contentContainerStyle={styles.scroll}>
-          <View style={styles.hero}>
-            <Text style={styles.heading}>Recovery Seed</Text>
-            <Text style={styles.sub}>
-              Write this down and store it safely. You will need it to recover
-              your wallet.
-            </Text>
-          </View>
-          <View style={styles.form} testID="setup-form">
-            <Card>
-              <TouchableOpacity
-                onPress={async () => {
-                  lightTap();
-                  await Clipboard.setStringAsync(generatedMnemonic);
-                }}
-              >
-                <Text style={styles.seedText}>{generatedMnemonic}</Text>
-              </TouchableOpacity>
-            </Card>
-            <Button
-              title="I've saved my seed"
-              onPress={async () => {
-                setGeneratedMnemonic(null);
-                await refresh();
-              }}
-            />
-          </View>
-        </ScrollView>
-      </View>
-    );
-  }
-
   return (
-    <KeyboardAvoidingView
-      style={styles.container}
-      behavior={Platform.OS === "ios" ? "padding" : undefined}
+    <StepPage
+      title={text.title}
+      lead={text.lead}
+      onBack={onBack}
+      footer={
+        <>
+          {error && <Banner tone="danger">{error}</Banner>}
+          <Button title={text.submit} onPress={() => void submit()} loading={loading} />
+        </>
+      }
     >
-      <ScrollView contentContainerStyle={styles.scroll}>
-        <View style={styles.hero}>
-          <Image source={require("../../assets/xian-logo.png")} style={styles.logo} />
-          <Text style={styles.heading}>Xian Wallet</Text>
-          <Text style={styles.sub}>Self-custody for Xian. Keys encrypted locally.</Text>
-        </View>
-
-        <View style={[styles.form, styles.setupForm]} testID="setup-form">
-          <View style={styles.tabs}>
-            {(["create", "seed", "key", "backup"] as const).map((m) => (
-              <TouchableOpacity
-                key={m}
-                style={[styles.tab, mode === m && styles.tabActive]}
-                onPress={() => { setMode(m); setError(null); }}
-              >
-                <Text style={[styles.tabText, mode === m && styles.tabTextActive]}>
-                  {m === "create" ? "Create" : m === "seed" ? "Seed" : m === "key" ? "Key" : "Backup"}
-                </Text>
-              </TouchableOpacity>
-            ))}
-          </View>
-
-          <Card>
-            <Input
-              label={mode === "backup" ? "Backup password" : "Password"}
-              secureTextEntry
-              value={password}
-              onChangeText={setPassword}
-              placeholder={mode === "backup" ? "Backup password" : "Wallet password"}
-            />
-            {mode === "create" && (
-              <Input
-                label="Confirm password"
-                secureTextEntry
-                value={confirmPassword}
-                onChangeText={setConfirmPassword}
-                placeholder="Confirm password"
-              />
-            )}
-            {mode === "seed" && (
-              <Input
-                label="Recovery seed"
-                value={mnemonic}
-                onChangeText={setMnemonic}
-                placeholder="Enter your 12 or 24 word seed phrase"
-                multiline
-                numberOfLines={3}
-                {...SECRET_INPUT}
-                style={{ minHeight: 80, textAlignVertical: "top" }}
-              />
-            )}
-            {mode === "key" && (
-              <Input
-                label="Private key"
-                value={privateKey}
-                onChangeText={setPrivateKey}
-                placeholder="64-character hex key"
-                {...SECRET_INPUT}
-              />
-            )}
-            {mode === "backup" && (
-              <>
-                <View style={styles.btnRow}>
-                  <Button
-                    title="Import File"
-                    variant="secondary"
-                    onPress={importBackupFile}
-                    style={{ flex: 1 }}
-                  />
-                  <Button
-                    title="Clear"
-                    variant="ghost"
-                    onPress={() => {
-                      setBackupJson("");
-                      setBackupFileName(null);
-                      setError(null);
-                    }}
-                    style={{ flex: 1 }}
-                  />
-                </View>
-                {backupFileName && (
-                  <Text style={styles.loadedFileText}>Loaded {backupFileName}.</Text>
-                )}
-                <Input
-                  label="Backup JSON"
-                  value={backupJson}
-                  onChangeText={(value) => {
-                    setBackupJson(value);
-                    setBackupFileName(null);
-                  }}
-                  placeholder="Paste encrypted backup JSON"
-                  multiline
-                  numberOfLines={6}
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  style={styles.backupJsonInput}
-                />
-              </>
-            )}
-          </Card>
-
-          {mode !== "backup" && (
-            <TouchableOpacity
-              style={styles.disclosure}
-              onPress={() => setNetworkExpanded(!networkExpanded)}
-            >
-              <Text style={styles.disclosureText}>
-                {networkExpanded ? "▼" : "▶"}  Network settings
-              </Text>
-            </TouchableOpacity>
-          )}
-
-          {mode !== "backup" && networkExpanded && (
-            <Card>
-              <Input
-                label="Network label"
-                value={networkName}
-                onChangeText={setNetworkName}
-                placeholder="e.g. Mainnet"
-              />
-              <Input
-                label="Expected chain ID"
-                value={networkChainId}
-                onChangeText={setNetworkChainId}
-                placeholder="Optional, e.g. xian-local-1"
-                autoCapitalize="none"
-              />
-              <Input
-                label="RPC URL"
-                value={networkRpcUrl}
-                onChangeText={setNetworkRpcUrl}
-                placeholder="http://..."
-                autoCapitalize="none"
-                autoCorrect={false}
-              />
-              <Input
-                label="Dashboard URL"
-                value={networkDashboardUrl}
-                onChangeText={setNetworkDashboardUrl}
-                placeholder="http://... (optional)"
-                autoCapitalize="none"
-                autoCorrect={false}
-              />
-              <TouchableOpacity
-                style={styles.optionRow}
-                onPress={() => {
-                  lightTap();
-                  setNetworkAllowInsecureHttp((value) => !value);
-                }}
-              >
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.optionLabel}>Allow HTTP data transfers</Text>
-                  <Text style={styles.optionHint}>Use only for trusted local or private endpoints.</Text>
-                </View>
-                <Feather name={networkAllowInsecureHttp ? "check-square" : "square"} size={18} color={networkAllowInsecureHttp ? colors.warning : colors.muted} />
-              </TouchableOpacity>
-            </Card>
-          )}
-
-          {error && (
-            <View style={styles.errorBanner}>
-              <Text style={styles.errorText}>{error}</Text>
-            </View>
-          )}
-
-          <Button
-            title={
-              mode === "create"
-                ? "Create Wallet"
-                : mode === "seed"
-                  ? "Import from Seed"
-                  : mode === "key"
-                    ? "Import from Key"
-                    : "Import Backup"
-            }
-            onPress={handleCreate}
-            loading={loading}
+      {form === "phrase" && (
+        <Input {...SECRET_INPUT} mono multiline label="Recovery phrase" value={secret} onChangeText={setSecret} placeholder="word word word …" />
+      )}
+      {form === "key" && (
+        <Input {...SECRET_INPUT} mono label="Private key" value={secret} onChangeText={setSecret} placeholder="64 hexadecimal characters" />
+      )}
+      {isBackup && (
+        <>
+          <Button title={fileName ?? "Choose backup file"} icon={fileName ? "check" : "folder"} variant="secondary" onPress={() => void chooseFile()} />
+          <Input
+            {...SECRET_INPUT}
+            mono
+            multiline
+            label="Or paste its contents"
+            value={secret}
+            onChangeText={(value) => {
+              setSecret(value);
+              setFileName(null);
+            }}
+            placeholder={'{"kind":"xian-wallet-backup", …}'}
           />
-        </View>
-      </ScrollView>
-    </KeyboardAvoidingView>
+        </>
+      )}
+      <Input label={isBackup ? "Backup password" : "Password"} secureTextEntry value={password} onChangeText={setPassword} />
+      {!isBackup && (
+        <>
+          <Input label="Repeat it" secureTextEntry value={repeated} onChangeText={setRepeated} />
+          <Disclosure title="Network settings"><NetworkFields draft={network} onChange={setNetwork} /></Disclosure>
+        </>
+      )}
+    </StepPage>
   );
 }
 
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: colors.bg0,
-  },
-  scroll: {
-    flexGrow: 1,
-    padding: 24,
-    paddingVertical: 32,
-    gap: 20,
-    justifyContent: "center" as const,
-  },
-  hero: {
-    alignItems: "center" as const,
-    gap: 12,
-  },
-  form: {
-    width: "100%" as const,
-    maxWidth: 520,
-    alignSelf: "center" as const,
-    gap: 16,
-  },
-  setupForm: {
-    minHeight: SETUP_FORM_MIN_HEIGHT,
-  },
-  logo: {
-    width: 64,
-    height: 64,
-    resizeMode: "contain" as const,
-  },
-  heading: {
-    fontSize: 28,
-    fontWeight: "800",
-    color: colors.fg,
-    textAlign: "center",
-  },
-  sub: {
-    fontSize: 14,
-    color: colors.muted,
-    textAlign: "center",
-  },
-  tabs: {
-    flexDirection: "row",
-    backgroundColor: colors.bg2,
-    borderRadius: 12,
-    padding: 3,
-  },
-  tab: {
-    flex: 1,
-    paddingVertical: 10,
-    borderRadius: 10,
-    alignItems: "center",
-  },
-  tabActive: {
-    backgroundColor: colors.bg1,
-  },
-  tabText: {
-    fontSize: 13,
-    fontWeight: "600",
-    color: colors.muted,
-  },
-  tabTextActive: {
-    color: colors.fg,
-  },
-  seedText: {
-    fontFamily: "monospace",
-    fontSize: 14,
-    lineHeight: 24,
-    color: colors.warning,
-  },
-  disclosure: {
-    paddingVertical: 8,
-    paddingHorizontal: 4,
-  },
-  disclosureText: {
-    fontSize: 13,
-    fontWeight: "600",
-    color: colors.muted,
-  },
-  optionRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-    paddingVertical: 8,
-  },
-  optionLabel: {
-    fontSize: 14,
-    color: colors.fg,
-  },
-  optionHint: {
-    fontSize: 11,
-    color: colors.muted,
-    marginTop: 3,
-  },
-  btnRow: {
-    flexDirection: "row",
-    gap: 8,
-  },
-  loadedFileText: {
-    fontSize: 12,
-    color: colors.muted,
-  },
-  backupJsonInput: {
-    minHeight: 120,
-    textAlignVertical: "top",
-    fontFamily: "monospace",
-    fontSize: 12,
-  },
-  errorBanner: {
-    backgroundColor: colors.dangerSoft,
-    padding: 12,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: colors.danger,
-  },
-  errorText: {
-    fontSize: 13,
-    color: colors.danger,
-  },
-});
+const previousStep = (step: Step): Step => (step === "import" || step === "create" ? "welcome" : "import");
+
+export function SetupScreen() {
+  const { refresh, updatePrefs } = useWallet();
+  const [step, setStep] = useState<Step>("welcome");
+  const [phrase, setPhrase] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (step === "welcome" || phrase) return;
+    const back = BackHandler.addEventListener("hardwareBackPress", () => {
+      setStep(previousStep(step));
+      return true;
+    });
+    return () => back.remove();
+  }, [phrase, step]);
+
+  if (phrase) {
+    return (
+      <PhrasePage
+        phrase={phrase}
+        onDone={async (saved) => {
+          if (saved) await updatePrefs({ phraseUnsaved: false });
+          await refresh();
+        }}
+      />
+    );
+  }
+  if (step === "welcome") return <Welcome go={setStep} />;
+  if (step === "import") return <ImportChoices go={setStep} />;
+  return <SetupForm key={step} form={step} onBack={() => setStep(previousStep(step))} onPhrase={setPhrase} />;
+}

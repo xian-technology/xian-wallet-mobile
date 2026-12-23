@@ -20,7 +20,18 @@ export type RootStackParamList = {
   PrivatePayments: { section: PrivateSection } | undefined;
   Receive: undefined;
   TokenDetail: { contract: string };
+  ManageAssets: undefined;
+  Accounts: undefined;
+  Contacts: undefined;
+  RecoveryPhrase: undefined;
+  PrivateKey: undefined;
+  Backup: undefined;
+  HybridKeys: undefined;
   Networks: undefined;
+  /** Without an id the form is for a new network. */
+  NetworkForm: { id?: string } | undefined;
+  Appearance: undefined;
+  RemoveWallet: undefined;
   AdvancedTx: undefined;
 };
 

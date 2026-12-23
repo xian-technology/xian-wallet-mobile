@@ -1,229 +1,112 @@
 import React, { useState } from "react";
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity } from "react-native";
-import { Feather } from "@expo/vector-icons";
+import { View } from "react-native";
 import * as Clipboard from "expo-clipboard";
-import { colors } from "../theme/colors";
-import { Card } from "../components/Card";
-import { Button } from "../components/Button";
+import { Amount } from "../components/Amount";
 import { ConfirmDialog } from "../components/AppDialog";
+import { Empty, Pill } from "../components/Banner";
+import { Button, IconButton } from "../components/Button";
+import { Card, Fact } from "../components/Card";
+import { Group, Row } from "../components/Row";
+import { Screen } from "../components/Screen";
 import { TokenAvatar } from "../components/TokenAvatar";
-import { useWallet } from "../lib/wallet-context";
-import { updateWalletState } from "../lib/storage";
-import {
-  isAssetUnavailableOnActiveNetwork,
-  removeAssetNetworkState,
-  unavailableAssetLabel,
-} from "../lib/assets";
+import { Txt } from "../components/Txt";
+import { assetSymbol, isAssetUnavailableOnActiveNetwork, removeAssetNetworkState, unavailableAssetLabel } from "../lib/assets";
+import { formatBalance } from "../lib/format";
 import { lightTap } from "../lib/haptics";
+import { updateWalletState } from "../lib/storage";
+import { useTask } from "../lib/use-task";
+import { useWallet } from "../lib/wallet-context";
 import type { RootStackScreenProps } from "../navigation/types";
 
-function assetHue(contract: string): string {
-  let h = 0;
-  for (let i = 0; i < contract.length; i++) h = contract.charCodeAt(i) + ((h << 5) - h);
-  return `hsl(${((h % 360) + 360) % 360}, 45%, 35%)`;
-}
-
-function truncateToDecimals(n: number, d: number): number {
-  if (d === 0) return Math.floor(n);
-  const factor = 10 ** d;
-  return Math.floor(n * factor) / factor;
-}
-
-function formatBalance(raw: string | null, decimals?: number): string {
-  if (raw == null) return "-";
-  const n = Number(raw);
-  if (Number.isNaN(n)) return "0";
-  const d = decimals ?? 8;
-  const truncated = truncateToDecimals(n, d);
-  if (d === 0) return truncated.toLocaleString();
-  return truncated.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: d });
-}
+const MAX_DECIMALS = 18;
 
 export function TokenDetailScreen({ route, navigation }: RootStackScreenProps<"TokenDetail">) {
   const { state, refresh, showToast } = useWallet();
-  const contract: string = route.params?.contract ?? "";
-  const [confirmRemoveAsset, setConfirmRemoveAsset] = useState(false);
-  const [removingAsset, setRemovingAsset] = useState(false);
+  const { contract } = route.params;
+  const { busy, run } = useTask();
+  const [removing, setRemoving] = useState(false);
 
-  const asset = state.watchedAssets.find((a) => a.contract === contract);
+  const asset = state.watchedAssets.find((candidate) => candidate.contract === contract);
   if (!asset) {
-    return (
-      <View style={[styles.container, styles.centered]}>
-        <Text style={styles.muted}>Asset not found.</Text>
-      </View>
-    );
+    return <Screen><Empty icon="layers" title="Not in your list">This asset is no longer tracked.</Empty></Screen>;
   }
 
-  const symbol = asset.symbol ?? asset.contract.slice(0, 6);
-  const balance = state.assetBalances[contract];
-  const iconBg = contract === "currency" ? colors.accentDim : assetHue(contract);
-  const unavailable = isAssetUnavailableOnActiveNetwork(state, asset);
+  const symbol = assetSymbol(asset);
+  const native = contract === "currency";
+  const missing = isAssetUnavailableOnActiveNetwork(state, asset);
+  const decimals = asset.decimals ?? 0;
 
-  const handleCopyContract = async () => {
-    await Clipboard.setStringAsync(contract);
-    showToast("Contract address copied.", "success");
-  };
-
-  const handleRemoveAsset = () => {
-    if (contract === "currency") {
-      showToast("Cannot remove the native token.", "warning");
-      return;
-    }
-    setConfirmRemoveAsset(true);
-  };
-
-  const changeDecimals = async (step: number) => {
+  const setDecimals = async (value: number) => {
     lightTap();
-    await updateWalletState((ws) => ({
-      ...ws,
-      watchedAssets: ws.watchedAssets.map((a) => a.contract === contract
-        ? { ...a, decimals: Math.max(0, (a.decimals ?? 0) + step) }
-        : a),
+    await updateWalletState((wallet) => ({
+      ...wallet,
+      watchedAssets: wallet.watchedAssets.map((candidate) =>
+        candidate.contract === contract ? { ...candidate, decimals: value } : candidate)
     }));
     await refresh();
   };
 
-  const confirmRemoveAssetAction = async () => {
-    setRemovingAsset(true);
-    try {
-      await updateWalletState((ws) => removeAssetNetworkState({
-        ...ws,
-        watchedAssets: ws.watchedAssets.filter((a) => a.contract !== contract),
+  const remove = async () => {
+    const removed = await run(async () => {
+      await updateWalletState((wallet) => removeAssetNetworkState({
+        ...wallet,
+        watchedAssets: wallet.watchedAssets.filter((candidate) => candidate.contract !== contract)
       }, contract));
-      setConfirmRemoveAsset(false);
-      showToast(`${symbol} removed.`, "info");
       await refresh();
-      navigation.goBack();
-    } finally {
-      setRemovingAsset(false);
-    }
+    }, `${symbol} removed.`);
+    if (removed) navigation.goBack();
   };
 
   return (
-    <View style={styles.container}>
-      <ScrollView contentContainerStyle={styles.scroll}>
-        {/* Balance hero */}
-        <View style={styles.hero}>
-          <TokenAvatar
-            contract={contract}
-            symbol={symbol}
-            icon={asset.icon}
-            tracked
-            size={56}
-            textSize={20}
-            backgroundColor={iconBg}
-          />
-          <Text style={styles.heroBalance}>
-            {formatBalance(balance, asset.decimals)}
-          </Text>
-          <Text style={styles.heroSymbol}>{symbol}</Text>
-          {unavailable && <Text style={styles.unavailable}>{unavailableAssetLabel(state)}</Text>}
+    <Screen
+      footer={
+        <View style={{ flexDirection: "row", gap: 10 }}>
+          <Button title="Receive" icon="arrow-down" variant="secondary" style={{ flex: 1 }} onPress={() => navigation.navigate("Receive")} />
+          <Button title="Send" icon="arrow-up" disabled={missing} style={{ flex: 1 }} onPress={() => navigation.navigate("Send", { token: contract })} />
         </View>
+      }
+    >
+      <View style={{ alignItems: "center", gap: 12, paddingVertical: 18 }}>
+        <TokenAvatar contract={contract} symbol={symbol} icon={asset.icon} tracked size={60} />
+        <Amount kind="hero" value={formatBalance(state.assetBalances[contract], asset.decimals)} unit={symbol} />
+        {missing && <Pill tone="warning">{unavailableAssetLabel(state)}</Pill>}
+      </View>
 
-        {/* Quick actions */}
-        <View style={styles.actions}>
-          <Button
-            title={`Send ${symbol}`}
-            onPress={() => navigation.navigate("Send", { token: contract })}
-            style={{ flex: 1 }}
-            disabled={unavailable}
-          />
-        </View>
+      <Card>
+        {asset.name && <Fact label="Name" value={asset.name} />}
+        <Fact
+          label="Contract"
+          value={contract}
+          mono
+          onPress={() => void Clipboard.setStringAsync(contract).then(() => showToast("Contract name copied.", "success"))}
+        />
+      </Card>
 
-        {/* Details */}
-        <Card title="Details">
-          <Row label="Contract" value={contract} mono onPress={handleCopyContract} />
-          {asset.name && <Row label="Name" value={asset.name} />}
-          {asset.symbol && <Row label="Symbol" value={asset.symbol} />}
-          <View style={styles.decimalsRow}>
-            <Text style={styles.rowLabel}>Decimals</Text>
-            <View style={styles.decimalsControls}>
-              <TouchableOpacity
-                style={styles.decBtn}
-                onPress={() => void changeDecimals(-1)}
-              >
-                <Feather name="minus" size={14} color={colors.fg} />
-              </TouchableOpacity>
-              <Text style={styles.decimalsValue}>{asset.decimals ?? 0}</Text>
-              <TouchableOpacity
-                style={styles.decBtn}
-                onPress={() => void changeDecimals(1)}
-              >
-                <Feather name="plus" size={14} color={colors.fg} />
-              </TouchableOpacity>
+      <Group>
+        <Row
+          title="Decimals shown"
+          note="Only changes how the balance is written"
+          noteLines={2}
+          end={
+            <View style={{ flexDirection: "row", alignItems: "center" }}>
+              <IconButton icon="minus" label="Fewer decimals" disabled={decimals === 0} onPress={() => void setDecimals(decimals - 1)} />
+              <Txt kind="title" style={{ minWidth: 22, textAlign: "center" }}>{decimals}</Txt>
+              <IconButton icon="plus" label="More decimals" disabled={decimals >= MAX_DECIMALS} onPress={() => void setDecimals(decimals + 1)} />
             </View>
-          </View>
-        </Card>
+          }
+        />
+        {!native && <Row title="Remove from my list" note="Your balance stays on the network" icon="trash-2" onPress={() => setRemoving(true)} />}
+      </Group>
 
-        {/* Actions */}
-        {contract !== "currency" && (
-          <Button title="Remove Asset" variant="danger" onPress={handleRemoveAsset} />
-        )}
-      </ScrollView>
       <ConfirmDialog
-        visible={confirmRemoveAsset}
-        title="Remove Asset"
-        message={`Stop tracking ${symbol}?`}
+        visible={removing}
+        title={`Remove ${symbol}?`}
+        message="It leaves your list. Your balance stays on the network, and you can add the token again."
         confirmTitle="Remove"
-        loading={removingAsset}
-        onCancel={() => setConfirmRemoveAsset(false)}
-        onConfirm={confirmRemoveAssetAction}
+        loading={busy}
+        onCancel={() => setRemoving(false)}
+        onConfirm={() => void remove()}
       />
-    </View>
+    </Screen>
   );
 }
-
-function Row({
-  label,
-  value,
-  mono,
-  onPress,
-}: {
-  label: string;
-  value: string;
-  mono?: boolean;
-  onPress?: () => void;
-}) {
-  const content = (
-    <View style={styles.row}>
-      <Text style={styles.rowLabel}>{label}</Text>
-      <Text
-        style={[styles.rowValue, mono && styles.mono]}
-        numberOfLines={1}
-        ellipsizeMode="middle"
-      >
-        {value}
-      </Text>
-    </View>
-  );
-  return onPress ? (
-    <TouchableOpacity onPress={onPress}>{content}</TouchableOpacity>
-  ) : (
-    content
-  );
-}
-
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: colors.bg0 },
-  centered: { alignItems: "center", justifyContent: "center" },
-  scroll: { padding: 16, gap: 16 },
-  muted: { color: colors.muted, fontSize: 14 },
-  hero: { alignItems: "center", paddingVertical: 24, gap: 8 },
-  heroBalance: { fontSize: 36, fontWeight: "700", color: colors.fg },
-  heroSymbol: { fontSize: 16, color: colors.muted, marginTop: 4 },
-  unavailable: { fontSize: 12, color: colors.warning },
-  actions: { flexDirection: "row", gap: 12 },
-  row: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    paddingVertical: 6,
-  },
-  rowLabel: { fontSize: 13, color: colors.muted },
-  rowValue: { fontSize: 13, color: colors.fg, fontWeight: "500", maxWidth: "60%" },
-  mono: { fontFamily: "monospace" },
-  decimalsRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", paddingVertical: 6 },
-  decimalsControls: { flexDirection: "row", alignItems: "center", gap: 8 },
-  decBtn: { width: 32, height: 32, borderRadius: 8, backgroundColor: colors.bg2, alignItems: "center", justifyContent: "center" },
-  decimalsValue: { fontSize: 15, fontWeight: "600", color: colors.fg, minWidth: 24, textAlign: "center" },
-});

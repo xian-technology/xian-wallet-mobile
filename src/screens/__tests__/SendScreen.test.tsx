@@ -66,7 +66,7 @@ describe("SendScreen", () => {
   it("opens private XIAN without putting the public draft in navigation", async () => {
     const navigate = jest.fn();
     const screen = await render(<SendScreen navigation={{ navigate } as never} route={{ params: { token: "currency" } } as never} />);
-    await fireEvent.press(screen.getByText("Pay with private XIAN"));
+    await fireEvent.press(screen.getByText("Pay privately"));
     expect(navigate).toHaveBeenCalledWith("PrivatePayments", { section: "send" });
     expect(mockEstimateChi).not.toHaveBeenCalled();
   });
@@ -75,7 +75,7 @@ describe("SendScreen", () => {
     const wallet = mockUseWallet() as { state: { watchedAssets: unknown[] } };
     wallet.state.watchedAssets.push({ contract: "con_imitation", symbol: "XIAN", name: "Other" });
     const screen = await render(<SendScreen navigation={{ navigate: jest.fn() } as never} route={{ params: { token: "con_imitation" } } as never} />);
-    expect(screen.queryByText("Pay with private XIAN")).toBeNull();
+    expect(screen.queryByText("Pay privately")).toBeNull();
   });
 
   it("keeps a private invoice out of the public recipient override", async () => {
@@ -83,8 +83,8 @@ describe("SendScreen", () => {
     await fireEvent.changeText(screen.getByPlaceholderText("Wallet address"), "  XmI1:invoice  ");
     await fireEvent.changeText(screen.getByPlaceholderText("0.00"), "1");
     await fireEvent.press(screen.getByText("Review"));
-    expect(screen.getByText("Open Pay with private XIAN to use a one-time invoice.")).toBeTruthy();
-    expect(screen.queryByText("Send Anyway")).toBeNull();
+    expect(screen.getByText("This is a private invoice. Use Pay privately instead.")).toBeTruthy();
+    expect(screen.queryByText("Send anyway")).toBeNull();
     expect(mockEstimateChi).not.toHaveBeenCalled();
   });
 
@@ -101,11 +101,11 @@ describe("SendScreen", () => {
       await fireEvent.changeText(screen.getByPlaceholderText("Wallet address"), "ab".repeat(32));
       await fireEvent.changeText(screen.getByPlaceholderText("0.00"), "1");
       await fireEvent.press(screen.getByText("Review"));
-      await waitFor(() => expect(screen.getByText("Send Transaction")).toBeTruthy());
+      await waitFor(() => expect(screen.getByText("Send transaction")).toBeTruthy());
       const previous = mockUseWallet() as { state: Record<string, unknown> };
       mockUseWallet.mockReturnValue({ ...previous, state: { ...previous.state, ...change } });
       await screen.rerender(<SendScreen navigation={navigation} route={route} />);
-      expect(screen.queryByText("Send Transaction")).toBeNull();
+      expect(screen.queryByText("Send transaction")).toBeNull();
       expect(screen.getByText("Review")).toBeTruthy();
       expect(mockSendTransaction).not.toHaveBeenCalled();
     }
@@ -126,7 +126,7 @@ describe("SendScreen", () => {
     await screen.rerender(<SendScreen navigation={navigation} route={route} />);
     await act(async () => { finish({ estimated: 12, supply: 14 }); });
     await pendingReview;
-    expect(screen.queryByText("Send Transaction")).toBeNull();
+    expect(screen.queryByText("Send transaction")).toBeNull();
     expect(screen.getByText("Review")).toBeTruthy();
   });
 
@@ -146,7 +146,7 @@ describe("SendScreen", () => {
     await pendingReview;
 
     expect(screen.getByText("1 XIAN")).toBeTruthy();
-    await fireEvent.press(screen.getByText("Send Transaction"));
+    await fireEvent.press(screen.getByText("Send transaction"));
     expect(mockSendTransaction).toHaveBeenCalledWith(expect.objectContaining({
       kwargs: { to: "ab".repeat(32), amount: 1 }, chi: 14
     }));
@@ -160,11 +160,11 @@ describe("SendScreen", () => {
     await fireEvent.changeText(screen.getByPlaceholderText("Wallet address"), "ab".repeat(32));
     await fireEvent.changeText(screen.getByPlaceholderText("0.00"), "1");
     await fireEvent.press(screen.getByText("Review"));
-    await waitFor(() => expect(screen.getByText("Send Transaction")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("Send transaction")).toBeTruthy());
     mockLoadUnlockedWalletMaterial.mockImplementation(async () => ({
       state: { publicKey: "other-account" }, privateKey: "22".repeat(32)
     }));
-    await fireEvent.press(screen.getByText("Send Transaction"));
+    await fireEvent.press(screen.getByText("Send transaction"));
     expect(mockSendTransaction).not.toHaveBeenCalled();
     expect(mockShowToast).toHaveBeenCalledWith(
       "Transaction failed.", "danger", expect.objectContaining({
@@ -184,13 +184,13 @@ describe("SendScreen", () => {
     await fireEvent.changeText(screen.getByPlaceholderText("Wallet address"), "aB".repeat(32));
     await fireEvent.changeText(screen.getByPlaceholderText("0.00"), "1");
     await fireEvent.press(screen.getByText("Review"));
-    await waitFor(() => expect(screen.getByText("Send Transaction")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("Send transaction")).toBeTruthy());
     // Two recipients can share their first and last characters: show all of them.
     expect(screen.getByText("ab".repeat(32)).props.numberOfLines).toBeUndefined();
     expect(mockEstimateChi).toHaveBeenCalledWith(expect.objectContaining({
       kwargs: { to: "ab".repeat(32), amount: 1 }
     }));
-    await fireEvent.press(screen.getByText("Send Transaction"));
+    await fireEvent.press(screen.getByText("Send transaction"));
     await waitFor(() => expect(mockSendTransaction).toHaveBeenCalledWith(expect.objectContaining({
       kwargs: { to: "ab".repeat(32), amount: 1 }
     })));
@@ -210,22 +210,22 @@ describe("SendScreen", () => {
     await fireEvent.changeText(screen.getByPlaceholderText("Wallet address"), "ab".repeat(32));
     await fireEvent.changeText(screen.getByPlaceholderText("0.00"), "1");
     await fireEvent.press(screen.getByText("Review"));
-    await fireEvent.press(await screen.findByText("Send Transaction"));
+    await fireEvent.press(await screen.findByText("Send transaction"));
 
     expect(mockNotifyActivityChanged).toHaveBeenCalledWith(expect.objectContaining({
       txHash: "SENT", ...outcome
     }));
-    expect(screen.getByText("Send Transaction")).toBeTruthy();
+    expect(screen.getByText("Send transaction")).toBeTruthy();
     expect(navigate).not.toHaveBeenCalled();
     if (_status === "pending") {
       // The first payment can commit after the receipt timeout. The SDK
       // would then assign a fresh nonce to a second press on this review.
-      await fireEvent.press(screen.getByText("Send Transaction"));
+      await fireEvent.press(screen.getByText("Send transaction"));
       expect(mockSendTransaction).toHaveBeenCalledTimes(1);
       expect(screen.getByText(/Check Activity/)).toBeTruthy();
       await fireEvent.press(screen.getByText("Edit"));
       await fireEvent.press(screen.getByText("Review"));
-      await fireEvent.press(await screen.findByText("Send Transaction"));
+      await fireEvent.press(await screen.findByText("Send transaction"));
       expect(mockSendTransaction).toHaveBeenCalledTimes(2);
     }
   });
@@ -240,7 +240,7 @@ describe("SendScreen", () => {
     const screen = await render(<SendScreen navigation={navigation} route={route} />);
 
     await fireEvent.changeText(screen.getByPlaceholderText("Wallet address"), "ab".repeat(32));
-    await fireEvent.press(screen.getByText("MAX"));
+    await fireEvent.press(screen.getByText("Max"));
     await fireEvent.press(screen.getByText("Review"));
 
     await waitFor(() =>
@@ -250,7 +250,7 @@ describe("SendScreen", () => {
         )
       ).toBeTruthy()
     );
-    expect(screen.queryByText("Send Transaction")).toBeNull();
+    expect(screen.queryByText("Send transaction")).toBeNull();
   });
 
   it("reviews and sends a transfer using bigint-safe parsing", async () => {
@@ -288,7 +288,7 @@ describe("SendScreen", () => {
       })
     );
 
-    await fireEvent.press(screen.getByText("Send Transaction"));
+    await fireEvent.press(screen.getByText("Send transaction"));
 
     await waitFor(() =>
       expect(mockSendTransaction).toHaveBeenCalledWith({
@@ -380,7 +380,7 @@ describe("SendScreen", () => {
       })
     );
 
-    await fireEvent.press(screen.getByText("Send Transaction"));
+    await fireEvent.press(screen.getByText("Send transaction"));
 
     await waitFor(() =>
       expect(mockSendTransaction).toHaveBeenCalledWith({
@@ -410,10 +410,10 @@ describe("SendScreen", () => {
     await fireEvent.changeText(screen.getByPlaceholderText("0.00"), "5");
     await fireEvent.press(screen.getByText("Review"));
 
-    expect(screen.getByText("Confirm recipient")).toBeTruthy();
+    expect(screen.getByText("Check the recipient")).toBeTruthy();
     expect(mockEstimateChi).not.toHaveBeenCalled();
 
-    await fireEvent.press(screen.getByText("Send Anyway"));
+    await fireEvent.press(screen.getByText("Send anyway"));
 
     await waitFor(() =>
       expect(mockEstimateChi).toHaveBeenCalledWith({
@@ -437,7 +437,7 @@ describe("SendScreen", () => {
     await fireEvent.changeText(screen.getByPlaceholderText("0.00"), "5");
     await fireEvent.press(screen.getByText("Review"));
 
-    expect(screen.getByText("Confirm recipient")).toBeTruthy();
+    expect(screen.getByText("Check the recipient")).toBeTruthy();
     await fireEvent.press(screen.getByText("Cancel"));
 
     expect(mockEstimateChi).not.toHaveBeenCalled();

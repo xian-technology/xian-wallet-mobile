@@ -2,49 +2,64 @@
 import "./src/lib/crypto-polyfill";
 
 import React from "react";
+import { useFonts } from "expo-font";
 import { StatusBar } from "expo-status-bar";
-import { NavigationContainer } from "@react-navigation/native";
+import { DarkTheme, DefaultTheme, NavigationContainer, type Theme } from "@react-navigation/native";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import { createBottomTabNavigator } from "@react-navigation/bottom-tabs";
-import { View, Image, ActivityIndicator, StyleSheet } from "react-native";
 import { Feather } from "@expo/vector-icons";
+import { initialWindowMetrics, SafeAreaProvider } from "react-native-safe-area-context";
 
 import { WalletProvider, useWallet } from "./src/lib/wallet-context";
+import { AccountSwitcher } from "./src/components/AccountSwitcher";
+import type { FeatherName } from "./src/components/Button";
+import { NetworkBadge } from "./src/components/NetworkBadge";
+import { Working } from "./src/components/Screen";
 import { Toast } from "./src/components/Toast";
-import { colors } from "./src/theme/colors";
 import { SetupScreen } from "./src/screens/SetupScreen";
 import { LockScreen } from "./src/screens/LockScreen";
 import { HomeScreen } from "./src/screens/HomeScreen";
+import { ManageAssetsScreen } from "./src/screens/ManageAssetsScreen";
 import { SendScreen } from "./src/screens/SendScreen";
 import { TradeScreen } from "./src/screens/TradeScreen";
 import { ReceiveScreen } from "./src/screens/ReceiveScreen";
-import { SettingsScreen } from "./src/screens/SettingsScreen";
 import { TokenDetailScreen } from "./src/screens/TokenDetailScreen";
-import { NetworksScreen } from "./src/screens/NetworksScreen";
 import { AdvancedTxScreen } from "./src/screens/AdvancedTxScreen";
 import { AppsScreen } from "./src/screens/AppsScreen";
-import {PrivatePaymentsScreen} from "./src/screens/PrivatePaymentsScreen";
+import { PrivatePaymentsScreen } from "./src/screens/PrivatePaymentsScreen";
 import { ActivityScreen } from "./src/screens/ActivityScreen";
-import { NetworkBadge } from "./src/components/NetworkBadge";
+import { SettingsScreen } from "./src/screens/SettingsScreen";
+import { AccountsScreen } from "./src/screens/settings/AccountsScreen";
+import { AppearanceScreen } from "./src/screens/settings/AppearanceScreen";
+import { BackupScreen } from "./src/screens/settings/BackupScreen";
+import { ContactsScreen } from "./src/screens/settings/ContactsScreen";
+import { HybridKeysScreen } from "./src/screens/settings/HybridKeysScreen";
+import { NetworkFormScreen, NetworksScreen } from "./src/screens/settings/NetworksScreen";
+import { RemoveWalletScreen } from "./src/screens/settings/RemoveWalletScreen";
+import { PrivateKeyScreen, RecoveryPhraseScreen } from "./src/screens/settings/SecretScreens";
 import { lightTap } from "./src/lib/haptics";
 import type { HomeTabParamList, RootStackParamList } from "./src/navigation/types";
+import { fonts, useColors, useScheme } from "./src/theme";
+import { fontAssets } from "./src/theme/typography";
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
 const Tab = createBottomTabNavigator<HomeTabParamList>();
 
+const tabIcon = (name: FeatherName) => ({ color }: { color: string }) => <Feather name={name} size={21} color={color} />;
+
 function HomeTabs() {
+  const colors = useColors();
   return (
     <Tab.Navigator
       screenOptions={{
-        headerStyle: { backgroundColor: colors.bg0 },
-        headerTintColor: colors.fg,
-        tabBarStyle: {
-          backgroundColor: colors.bg1,
-          borderTopColor: colors.line,
-          borderTopWidth: 1,
-        },
-        tabBarActiveTintColor: colors.accent,
-        tabBarInactiveTintColor: colors.muted,
+        headerShadowVisible: false,
+        headerTitleAlign: "left",
+        headerStyle: { backgroundColor: colors.bg },
+        headerTitleStyle: { fontFamily: fonts.display, fontSize: 25, letterSpacing: -0.9, color: colors.ink },
+        tabBarStyle: { backgroundColor: colors.bg, borderTopColor: colors.line },
+        tabBarLabelStyle: { fontFamily: fonts.semiBold, fontSize: 11 },
+        tabBarActiveTintColor: colors.ink,
+        tabBarInactiveTintColor: colors.muted
       }}
       screenListeners={{ tabPress: () => lightTap() }}
     >
@@ -52,89 +67,38 @@ function HomeTabs() {
         name="Home"
         component={HomeScreen}
         options={{
-          title: "Xian Wallet",
-          tabBarLabel: "Home",
-          tabBarIcon: ({ color }) => <Feather name="home" size={20} color={color} />,
+          tabBarIcon: tabIcon("home"),
+          headerTitle: () => <AccountSwitcher />,
           headerRight: () => <NetworkBadge />,
+          headerRightContainerStyle: { paddingRight: 16 }
         }}
       />
-      <Tab.Screen
-        name="Activity"
-        component={ActivityScreen}
-        options={{
-          title: "Activity",
-          tabBarIcon: ({ color }) => <Feather name="clock" size={20} color={color} />,
-        }}
-      />
-      <Tab.Screen
-        name="Apps"
-        component={AppsScreen}
-        options={{
-          title: "Apps",
-          tabBarIcon: ({ color }) => <Feather name="grid" size={20} color={color} />,
-        }}
-      />
-      <Tab.Screen
-        name="Settings"
-        component={SettingsScreen}
-        options={{
-          title: "Settings",
-          tabBarIcon: ({ color }) => <Feather name="settings" size={20} color={color} />,
-        }}
-      />
+      <Tab.Screen name="Activity" component={ActivityScreen} options={{ tabBarIcon: tabIcon("clock") }} />
+      <Tab.Screen name="Apps" component={AppsScreen} options={{ tabBarIcon: tabIcon("grid") }} />
+      <Tab.Screen name="Settings" component={SettingsScreen} options={{ tabBarIcon: tabIcon("settings") }} />
     </Tab.Navigator>
   );
 }
 
 function ToastOverlay() {
   const { toast, clearToast } = useWallet();
-  if (!toast) return null;
-  return (
-    <Toast
-      message={toast.message}
-      tone={toast.tone}
-      detail={toast.detail}
-      action={toast.action}
-      icon={toast.icon}
-      duration={toast.duration}
-      onDismiss={clearToast}
-    />
-  );
+  return toast && <Toast {...toast} onDismiss={clearToast} />;
 }
-
-function LoadingScreen() {
-  return (
-    <View style={loadStyles.container}>
-      <Image source={require("./assets/xian-logo.png")} style={loadStyles.logo} />
-      <ActivityIndicator size="small" color={colors.accent} style={{ marginTop: 16 }} />
-    </View>
-  );
-}
-
-const loadStyles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: colors.bg0, alignItems: "center", justifyContent: "center" },
-  logo: { width: 64, height: 64, resizeMode: "contain" as const },
-});
 
 function AppNavigator() {
   const { state } = useWallet();
+  const colors = useColors();
 
   if (state.loading) {
-    return <LoadingScreen />;
+    return <Working />;
   }
 
-  if (!state.hasWallet) {
+  if (!state.hasWallet || !state.unlocked) {
     return (
-      <Stack.Navigator screenOptions={{ headerShown: false }}>
-        <Stack.Screen name="Setup" component={SetupScreen} />
-      </Stack.Navigator>
-    );
-  }
-
-  if (!state.unlocked) {
-    return (
-      <Stack.Navigator screenOptions={{ headerShown: false }}>
-        <Stack.Screen name="Lock" component={LockScreen} />
+      <Stack.Navigator screenOptions={{ headerShown: false, animation: "fade" }}>
+        {state.hasWallet
+          ? <Stack.Screen name="Lock" component={LockScreen} />
+          : <Stack.Screen name="Setup" component={SetupScreen} />}
       </Stack.Navigator>
     );
   }
@@ -142,52 +106,64 @@ function AppNavigator() {
   return (
     <Stack.Navigator
       screenOptions={{
-        headerStyle: { backgroundColor: colors.bg0 },
-        headerTintColor: colors.fg,
+        headerShadowVisible: false,
+        headerBackButtonDisplayMode: "minimal",
+        headerTitleAlign: "center",
+        headerStyle: { backgroundColor: colors.bg },
+        headerTintColor: colors.ink,
+        headerTitleStyle: { fontFamily: fonts.semiBold, fontSize: 17 }
       }}
     >
-      <Stack.Screen
-        name="Main"
-        component={HomeTabs}
-        options={{ headerShown: false }}
-      />
-      <Stack.Screen name="PrivatePayments" component={PrivatePaymentsScreen} options={{title:"Private XIAN"}}/>
+      <Stack.Screen name="Main" component={HomeTabs} options={{ title: "Wallet", headerShown: false }} />
+      <Stack.Screen name="PrivatePayments" component={PrivatePaymentsScreen} options={{ title: "Private XIAN" }} />
       <Stack.Screen name="Send" component={SendScreen} />
       <Stack.Screen name="Trade" component={TradeScreen} options={{ title: "Swap" }} />
       <Stack.Screen name="Receive" component={ReceiveScreen} />
-      <Stack.Screen name="TokenDetail" component={TokenDetailScreen} options={{ title: "Token" }} />
+      <Stack.Screen name="TokenDetail" component={TokenDetailScreen} options={{ title: "Asset" }} />
+      <Stack.Screen name="ManageAssets" component={ManageAssetsScreen} options={{ title: "Manage assets" }} />
+      <Stack.Screen name="AdvancedTx" component={AdvancedTxScreen} options={{ title: "Contract call" }} />
+      <Stack.Screen name="Accounts" component={AccountsScreen} />
+      <Stack.Screen name="Contacts" component={ContactsScreen} />
+      <Stack.Screen name="RecoveryPhrase" component={RecoveryPhraseScreen} options={{ title: "Recovery phrase" }} />
+      <Stack.Screen name="PrivateKey" component={PrivateKeyScreen} options={{ title: "Private key" }} />
+      <Stack.Screen name="Backup" component={BackupScreen} options={{ title: "Encrypted backup" }} />
+      <Stack.Screen name="HybridKeys" component={HybridKeysScreen} options={{ title: "Hybrid account keys" }} />
       <Stack.Screen name="Networks" component={NetworksScreen} />
-      <Stack.Screen name="AdvancedTx" component={AdvancedTxScreen} options={{ title: "Advanced Transaction" }} />
+      <Stack.Screen
+        name="NetworkForm"
+        component={NetworkFormScreen}
+        options={({ route }) => ({ title: route.params?.id ? "Edit network" : "Add network" })}
+      />
+      <Stack.Screen name="Appearance" component={AppearanceScreen} />
+      <Stack.Screen name="RemoveWallet" component={RemoveWalletScreen} options={{ title: "Remove wallet" }} />
     </Stack.Navigator>
   );
 }
 
+function useNavigationTheme(): Theme {
+  const colors = useColors();
+  const base = useScheme() === "dark" ? DarkTheme : DefaultTheme;
+  return {
+    ...base,
+    colors: { primary: colors.ink, background: colors.bg, card: colors.bg, text: colors.ink, border: colors.line, notification: colors.seal }
+  };
+}
+
 export default function App() {
+  const [fontsLoaded, fontError] = useFonts(fontAssets);
+  const theme = useNavigationTheme();
+  if (!fontsLoaded && !fontError) {
+    return null;
+  }
   return (
-    <WalletProvider>
-      <NavigationContainer
-        theme={{
-          dark: true,
-          colors: {
-            primary: colors.accent,
-            background: colors.bg0,
-            card: colors.bg1,
-            text: colors.fg,
-            border: colors.line,
-            notification: colors.accent,
-          },
-          fonts: {
-            regular: { fontFamily: "System", fontWeight: "400" },
-            medium: { fontFamily: "System", fontWeight: "500" },
-            bold: { fontFamily: "System", fontWeight: "700" },
-            heavy: { fontFamily: "System", fontWeight: "800" },
-          },
-        }}
-      >
-        <StatusBar style="light" />
-        <AppNavigator />
-        <ToastOverlay />
-      </NavigationContainer>
-    </WalletProvider>
+    <SafeAreaProvider initialMetrics={initialWindowMetrics}>
+      <WalletProvider>
+        <NavigationContainer theme={theme}>
+          <StatusBar style="auto" />
+          <AppNavigator />
+          <ToastOverlay />
+        </NavigationContainer>
+      </WalletProvider>
+    </SafeAreaProvider>
   );
 }

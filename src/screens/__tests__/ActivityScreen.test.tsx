@@ -12,7 +12,10 @@ jest.mock("../../lib/wallet-context", () => ({ useWallet: () => mockUseWallet() 
 jest.mock("@react-native-async-storage/async-storage", () => ({
   getItem: jest.fn(async () => null),
 }));
-jest.mock("@react-navigation/native", () => ({ useFocusEffect: jest.fn() }));
+jest.mock("@react-navigation/native", () => ({
+  ...jest.requireActual<object>("@react-navigation/native"),
+  useFocusEffect: jest.fn(),
+}));
 
 const firstNetwork = { publicKey: "sender", rpcUrl: "http://first", activeNetworkId: "first" };
 const secondNetwork = { ...firstNetwork, rpcUrl: "http://second", activeNetworkId: "second" };
@@ -36,6 +39,8 @@ function pendingTransfer() {
     finalized: false,
   });
 }
+
+const IN_LIST_AND_DETAIL = 2;
 
 describe("ActivityScreen", () => {
   it.each(["empty", "unavailable"])(
@@ -66,12 +71,12 @@ describe("ActivityScreen", () => {
         });
         const screen = await render(<ActivityScreen />);
         await fireEvent.press(await screen.findByText(/Pending/));
-        expect(screen.getByText("Pending")).toBeTruthy();
+        expect(screen.getAllByText("Pending")).toHaveLength(IN_LIST_AND_DETAIL);
 
         indexed = true;
         await act(async () => { await jest.advanceTimersByTimeAsync(1000); });
         expect(screen.queryByText("Pending")).toBeNull();
-        expect(screen.getByText("Failed")).toBeTruthy();
+        expect(screen.getAllByText("Failed")).toHaveLength(IN_LIST_AND_DETAIL);
         expect(screen.getByText("42")).toBeTruthy();
 
         getTransactionHistory.mockClear();
@@ -136,7 +141,7 @@ describe("ActivityScreen", () => {
     await waitFor(() => expect(screen.getByText(/Pending/)).toBeTruthy());
     await fireEvent.press(screen.getByText("con_first.record"));
 
-    expect(screen.getByText("Pending")).toBeTruthy();
+    expect(screen.getAllByText("Pending")).toHaveLength(IN_LIST_AND_DETAIL);
     expect(screen.queryByText(/Failed/)).toBeNull();
   });
 

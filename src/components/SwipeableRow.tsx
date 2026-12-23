@@ -1,56 +1,42 @@
 import React, { useRef } from "react";
 import {
   View,
-  Text,
   StyleSheet,
   Animated,
   PanResponder,
   type LayoutChangeEvent,
 } from "react-native";
 import { Feather } from "@expo/vector-icons";
-import { colors } from "../theme/colors";
+import { PAPER, useColors } from "../theme";
+import { Txt } from "./Txt";
 
 const SWIPE_THRESHOLD = 80;
+/** What shows under a swiped row is no text of its own. */
+const UNSEEN = { accessibilityElementsHidden: true, importantForAccessibility: "no-hide-descendants" } as const;
 
 interface SwipeableRowProps {
   children: React.ReactNode;
-  onSwipeLeft?: () => void;
-  onSwipeRight?: () => void;
-  leftLabel?: string;
-  rightLabel?: string;
-  leftColor?: string;
-  rightColor?: string;
-  leftIcon?: string;
-  rightIcon?: string;
-  enabled?: boolean;
+  onSwipeLeft: () => void;
+  onSwipeRight: () => void;
 }
 
-export function SwipeableRow({
-  children,
-  onSwipeLeft,
-  onSwipeRight,
-  leftLabel = "Send",
-  rightLabel = "Hide",
-  leftColor = colors.accent,
-  rightColor = colors.danger,
-  leftIcon = "arrow-up",
-  rightIcon = "eye-off",
-  enabled = true,
-}: SwipeableRowProps) {
+/** An asset's row: swiped left it leads to sending, swiped right it hides the asset. */
+export function SwipeableRow({ children, onSwipeLeft, onSwipeRight }: SwipeableRowProps) {
+  const colors = useColors();
   const translateX = useRef(new Animated.Value(0)).current;
   const rowWidth = useRef(0);
+  // The responder is made once; the handlers it calls are the latest ones.
+  const handlers = useRef({ onSwipeLeft, onSwipeRight });
+  handlers.current = { onSwipeLeft, onSwipeRight };
 
   const panResponder = useRef(
     PanResponder.create({
       onMoveShouldSetPanResponder: (_, gesture) => {
         // Only activate for horizontal swipes
-        return enabled && Math.abs(gesture.dx) > 10 && Math.abs(gesture.dx) > Math.abs(gesture.dy * 1.5);
+        return Math.abs(gesture.dx) > 10 && Math.abs(gesture.dx) > Math.abs(gesture.dy * 1.5);
       },
       onPanResponderMove: (_, gesture) => {
-        // Limit to left (negative) if no onSwipeLeft, right (positive) if no onSwipeRight
         let dx = gesture.dx;
-        if (!onSwipeLeft && dx < 0) dx = 0;
-        if (!onSwipeRight && dx > 0) dx = 0;
         // Apply resistance past threshold
         const max = rowWidth.current * 0.4;
         if (Math.abs(dx) > max) {
@@ -59,7 +45,7 @@ export function SwipeableRow({
         translateX.setValue(dx);
       },
       onPanResponderRelease: (_, gesture) => {
-        if (gesture.dx > SWIPE_THRESHOLD && onSwipeRight) {
+        if (gesture.dx > SWIPE_THRESHOLD) {
           // Swipe right → animate out then trigger (hide)
           Animated.timing(translateX, {
             toValue: rowWidth.current,
@@ -67,12 +53,12 @@ export function SwipeableRow({
             useNativeDriver: true,
           }).start(() => {
             translateX.setValue(0);
-            onSwipeRight();
+            handlers.current.onSwipeRight();
           });
-        } else if (gesture.dx < -SWIPE_THRESHOLD && onSwipeLeft) {
+        } else if (gesture.dx < -SWIPE_THRESHOLD) {
           // Swipe left → quick snap back then navigate (send)
           translateX.setValue(0);
-          onSwipeLeft();
+          handlers.current.onSwipeLeft();
         } else {
           // Snap back
           Animated.spring(translateX, {
@@ -113,25 +99,18 @@ export function SwipeableRow({
 
   return (
     <View style={styles.container} onLayout={handleLayout}>
-      {/* Left background (shown when swiping left → Send) */}
-      {onSwipeLeft && (
-        <Animated.View style={[styles.bg, styles.bgLeft, { backgroundColor: leftColor, opacity: leftOpacity }]}>
-          <Feather name={leftIcon as any} size={18} color="#fff" />
-          <Text style={styles.bgText}>{leftLabel}</Text>
-        </Animated.View>
-      )}
-
-      {/* Right background (shown when swiping right → Hide) */}
-      {onSwipeRight && (
-        <Animated.View style={[styles.bg, styles.bgRight, { backgroundColor: rightColor, opacity: rightOpacity }]}>
-          <Text style={styles.bgText}>{rightLabel}</Text>
-          <Feather name={rightIcon as any} size={18} color="#fff" />
-        </Animated.View>
-      )}
+      <Animated.View {...UNSEEN} style={[styles.behind, { justifyContent: "flex-end", backgroundColor: colors.ink, opacity: leftOpacity }]}>
+        <Feather name="arrow-up" size={18} color={colors.bg} />
+        <Txt kind="label" tone="bg">Send</Txt>
+      </Animated.View>
+      <Animated.View {...UNSEEN} style={[styles.behind, { backgroundColor: colors.muted, opacity: rightOpacity }]}>
+        <Txt kind="label" style={{ color: PAPER }}>Hide</Txt>
+        <Feather name="eye-off" size={18} color={PAPER} />
+      </Animated.View>
 
       {/* Foreground row */}
       <Animated.View
-        style={{ transform: [{ translateX }] }}
+        style={{ backgroundColor: colors.raised, transform: [{ translateX }] }}
         {...panResponder.panHandlers}
       >
         {children}
@@ -141,27 +120,6 @@ export function SwipeableRow({
 }
 
 const styles = StyleSheet.create({
-  container: {
-    overflow: "hidden",
-    borderRadius: 12,
-  },
-  bg: {
-    ...StyleSheet.absoluteFill,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    paddingHorizontal: 20,
-    borderRadius: 12,
-  },
-  bgLeft: {
-    justifyContent: "flex-end",
-  },
-  bgRight: {
-    justifyContent: "flex-start",
-  },
-  bgText: {
-    color: "#fff",
-    fontSize: 13,
-    fontWeight: "600",
-  },
+  container: { overflow: "hidden" },
+  behind: { ...StyleSheet.absoluteFill, flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 20 }
 });

@@ -17,12 +17,17 @@ describe("SetupScreen", () => {
   const mockCreateWallet = jest.fn() as jest.Mock;
   const mockImportWalletBackup = jest.fn() as jest.Mock;
   const mockRefresh = jest.fn(async () => undefined) as jest.Mock;
+  const mockUpdatePrefs = jest.fn(async () => undefined) as jest.Mock;
+  const mockShowToast = jest.fn() as jest.Mock;
+  const mnemonic = "alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu";
 
   beforeEach(() => {
     jest.clearAllMocks();
     (FileSystem as unknown as { __clearFileText: () => void }).__clearFileText();
     mockUseWallet.mockReturnValue({
       refresh: mockRefresh,
+      updatePrefs: mockUpdatePrefs,
+      showToast: mockShowToast,
       controller: {
         createWallet: mockCreateWallet,
         importWalletBackup: mockImportWalletBackup
@@ -30,57 +35,102 @@ describe("SetupScreen", () => {
     });
   });
 
-  it("keeps the wallet form full width within the screen padding", async () => {
+  const openImport = async (choice: string) => {
     const screen = await render(<SetupScreen />);
+    await fireEvent.press(screen.getByText("I already have a wallet"));
+    await fireEvent.press(screen.getByText(choice));
+    return screen;
+  };
 
-    expect(screen.getByTestId("setup-form")).toHaveStyle({
-      width: "100%",
-      maxWidth: 520,
-      alignSelf: "center",
-    });
+  const createWallet = async () => {
+    mockCreateWallet.mockImplementation(async () => ({ mnemonic }));
+    const screen = await render(<SetupScreen />);
+    await fireEvent.press(screen.getByText("Create wallet"));
+    await fireEvent.changeText(screen.getByLabelText("Password"), "secret123");
+    await fireEvent.changeText(screen.getByLabelText("Repeat it"), "secret123");
+    await fireEvent.press(screen.getAllByText("Create wallet").at(-1)!);
+    await screen.findByText("Save your recovery phrase");
+    return screen;
+  };
+
+  it("covers a new recovery phrase until asked, and only then takes it for saved", async () => {
+    const screen = await createWallet();
+    expect(mockRefresh).not.toHaveBeenCalled();
+    expect(mockUpdatePrefs).toHaveBeenCalledWith({ phraseUnsaved: true });
+    expect(screen.queryByText("alpha")).toBeNull();
+    await fireEvent.press(screen.getByText("I saved it"));
+    expect(mockUpdatePrefs).toHaveBeenCalledTimes(1);
+
+    await fireEvent.press(screen.getByText("Show the words"));
+    for (const word of mnemonic.split(" ")) {
+      expect(screen.getByText(word)).toBeTruthy();
+    }
+    await fireEvent.press(screen.getByText("Copy"));
+    expect(Clipboard.setStringAsync).toHaveBeenCalledWith(mnemonic);
+    expect(mockShowToast).toHaveBeenCalledWith("Copied. Other apps can read the clipboard.", "warning");
+
+    await fireEvent.press(screen.getByText("I saved it"));
+    await waitFor(() => expect(mockRefresh).toHaveBeenCalled());
+    expect(mockUpdatePrefs).toHaveBeenLastCalledWith({ phraseUnsaved: false });
   });
 
-  it("shows the generated seed and lets the user copy it", async () => {
-    const mnemonic = "alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu";
-    mockCreateWallet.mockImplementation(async () => ({ mnemonic }));
-
-    const screen = await render(<SetupScreen />);
-    await fireEvent.changeText(screen.getByPlaceholderText("Wallet password"), "secret123");
-    await fireEvent.changeText(screen.getByPlaceholderText("Confirm password"), "secret123");
-    await fireEvent.press(screen.getByText("Create Wallet"));
-
-    await waitFor(() => expect(screen.getByText("Recovery Seed")).toBeTruthy());
-    expect(mockRefresh).not.toHaveBeenCalled();
-    await fireEvent.press(screen.getByText(mnemonic));
-
-    expect(Clipboard.setStringAsync).toHaveBeenCalledWith(mnemonic);
-
-    await fireEvent.press(screen.getByText("I've saved my seed"));
+  it("opens the wallet and keeps the reminder when the phrase is left for later", async () => {
+    const screen = await createWallet();
+    await fireEvent.press(screen.getByText("Later"));
     await waitFor(() => expect(mockRefresh).toHaveBeenCalled());
+    expect(mockUpdatePrefs.mock.calls).toEqual([[{ phraseUnsaved: true }]]);
+  });
+
+  it("does not ask to save a phrase the user just typed in", async () => {
+    mockCreateWallet.mockImplementation(async () => ({ mnemonic }));
+    const screen = await openImport("Recovery phrase");
+    await fireEvent.changeText(screen.getByLabelText("Recovery phrase"), ` ${mnemonic} `);
+    await fireEvent.changeText(screen.getByLabelText("Password"), "secret123");
+    await fireEvent.changeText(screen.getByLabelText("Repeat it"), "secret123");
+    await fireEvent.press(screen.getByText("Import recovery phrase"));
+    await waitFor(() => expect(mockRefresh).toHaveBeenCalled());
+    expect(mockCreateWallet).toHaveBeenCalledWith(expect.objectContaining({ mnemonic }));
+    expect(mockUpdatePrefs.mock.calls).toEqual([[{ phraseUnsaved: false }]]);
+    expect(screen.queryByText("Save your recovery phrase")).toBeNull();
   });
 
   it.each([
-    ["Seed", "Enter your 12 or 24 word seed phrase"],
-    ["Key", "64-character hex key"],
-  ])("keeps the typed %s from the keyboard's suggestions and autofill", async (mode, placeholder) => {
+    ["", "", "Choose a password."],
+    ["12345", "12345", "Use at least 6 characters for the password."],
+    ["secret123", "secret124", "The passwords do not match."],
+  ])("refuses the password %j repeated as %j", async (password, repeated, problem) => {
     const screen = await render(<SetupScreen />);
-    await fireEvent.press(screen.getByText(mode));
-    expect(screen.getByPlaceholderText(placeholder).props).toMatchObject({
+    await fireEvent.press(screen.getByText("Create wallet"));
+    await fireEvent.changeText(screen.getByLabelText("Password"), password);
+    await fireEvent.changeText(screen.getByLabelText("Repeat it"), repeated);
+    await fireEvent.press(screen.getAllByText("Create wallet").at(-1)!);
+    expect(await screen.findByText(problem)).toBeTruthy();
+    expect(mockCreateWallet).not.toHaveBeenCalled();
+  });
+
+  it.each(["Recovery phrase", "Private key"])("keeps the typed %s from the keyboard's suggestions and autofill", async (secret) => {
+    const screen = await openImport(secret);
+    expect(screen.getByLabelText(secret).props).toMatchObject({
       autoCapitalize: "none", autoComplete: "off", autoCorrect: false, spellCheck: false,
     });
+  });
+
+  it("goes back step by step", async () => {
+    const screen = await openImport("Private key");
+    await fireEvent.press(screen.getByLabelText("Back"));
+    expect(screen.getByText("Import wallet")).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText("Back"));
+    expect(screen.getByText("I already have a wallet")).toBeTruthy();
   });
 
   it("passes key imports through to the controller", async () => {
     mockCreateWallet.mockImplementation(async () => ({}));
 
-    const screen = await render(<SetupScreen />);
-    await fireEvent.press(screen.getByText("Key"));
-    await fireEvent.changeText(screen.getByPlaceholderText("Wallet password"), "secret123");
-    await fireEvent.changeText(
-      screen.getByPlaceholderText("64-character hex key"),
-      "11".repeat(32)
-    );
-    await fireEvent.press(screen.getByText("Import from Key"));
+    const screen = await openImport("Private key");
+    await fireEvent.changeText(screen.getByLabelText("Private key"), "11".repeat(32));
+    await fireEvent.changeText(screen.getByLabelText("Password"), "secret123");
+    await fireEvent.changeText(screen.getByLabelText("Repeat it"), "secret123");
+    await fireEvent.press(screen.getByText("Import private key"));
 
     await waitFor(() =>
       expect(mockCreateWallet).toHaveBeenCalledWith({
@@ -120,13 +170,12 @@ describe("SetupScreen", () => {
       .__setFileText("file://backup.json", JSON.stringify(backup));
     mockImportWalletBackup.mockImplementation(async () => undefined);
 
-    const screen = await render(<SetupScreen />);
-    await fireEvent.press(screen.getByText("Backup"));
-    await fireEvent.changeText(screen.getByPlaceholderText("Backup password"), "backup-pass");
-    await fireEvent.press(screen.getByText("Import File"));
+    const screen = await openImport("Backup file");
+    await fireEvent.changeText(screen.getByLabelText("Backup password"), "backup-pass");
+    await fireEvent.press(screen.getByText("Choose backup file"));
 
-    await waitFor(() => expect(screen.getByText("Loaded backup.json.")).toBeTruthy());
-    await fireEvent.press(screen.getByText("Import Backup"));
+    await waitFor(() => expect(screen.getByText("backup.json")).toBeTruthy());
+    await fireEvent.press(screen.getByText("Import backup"));
 
     await waitFor(() =>
       expect(mockImportWalletBackup).toHaveBeenCalledWith(backup, "backup-pass")

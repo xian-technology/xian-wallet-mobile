@@ -1,0 +1,78 @@
+import React, { useState } from "react";
+import { Pressable } from "react-native";
+import { Feather } from "@expo/vector-icons";
+import { useNavigation } from "@react-navigation/native";
+import { useTask } from "../lib/use-task";
+import { useWallet, type WalletAccount } from "../lib/wallet-context";
+import { useColors } from "../theme";
+import { shortAddress } from "./Address";
+import { Group, Row, type RowProps } from "./Row";
+import { AccountSeal } from "./Seal";
+import { Sheet } from "./Sheet";
+import { Txt } from "./Txt";
+
+export function AccountRow({ account, ...row }: { account: WalletAccount } & Pick<RowProps, "onPress" | "actions" | "disabled" | "selected">) {
+  return (
+    <Row {...row} title={account.name} note={shortAddress(account.publicKey)} noteMono lead={<AccountSeal address={account.publicKey} />} />
+  );
+}
+
+/** Whose wallet this is, and the way to the other accounts. */
+export function AccountSwitcher() {
+  const { state, controller, refresh } = useWallet();
+  const navigation = useNavigation();
+  const colors = useColors();
+  const { busy, run } = useTask();
+  const [open, setOpen] = useState(false);
+  const active = state.accounts.find((account) => account.index === state.activeAccountIndex);
+  if (!active) return null;
+
+  const change = (index: number) =>
+    run(async () => {
+      if (index !== state.activeAccountIndex) {
+        await controller?.switchAccount(index);
+        await refresh();
+      }
+      setOpen(false);
+    });
+
+  return (
+    <>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`${active.name}. Change account`}
+        onPress={() => setOpen(true)}
+        hitSlop={8}
+        style={{ flexDirection: "row", alignItems: "center", gap: 9 }}
+      >
+        <AccountSeal address={active.publicKey} size={30} />
+        <Txt kind="title" numberOfLines={1} style={{ maxWidth: 130 }}>{active.name}</Txt>
+        <Feather name="chevron-down" size={16} color={colors.muted} />
+      </Pressable>
+      <Sheet visible={open} title="Accounts" onClose={() => setOpen(false)}>
+        <Group>
+          {state.accounts.map((account) => (
+            <AccountRow
+              key={account.index}
+              account={account}
+              selected={account.index === state.activeAccountIndex}
+              disabled={busy}
+              onPress={() => void change(account.index)}
+            />
+          ))}
+        </Group>
+        <Group>
+          <Row
+            title="Manage accounts"
+            icon="users"
+            leads="in"
+            onPress={() => {
+              setOpen(false);
+              navigation.navigate("Accounts");
+            }}
+          />
+        </Group>
+      </Sheet>
+    </>
+  );
+}

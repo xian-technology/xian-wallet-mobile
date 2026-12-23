@@ -166,8 +166,8 @@ describe("TradeScreen", () => {
 
     await waitFor(() => expect(screen.getByText("Enter amount")).toBeTruthy());
     await fireEvent.changeText(screen.getAllByPlaceholderText("0.00")[0], "1");
-    await waitFor(() => expect(screen.getByText("Review Swap")).toBeTruthy());
-    await fireEvent.press(screen.getByText("Review Swap"));
+    await waitFor(() => expect(screen.getByText("Review swap")).toBeTruthy());
+    await fireEvent.press(screen.getByText("Review swap"));
 
     await waitFor(() =>
       expect(screen.getByText("Your XIAN balance does not cover the network fee (600.1 XIAN).")).toBeTruthy()
@@ -183,8 +183,8 @@ describe("TradeScreen", () => {
     const screen = await render(view);
     await waitFor(() => expect(screen.getByText("Enter amount")).toBeTruthy());
     await fireEvent.changeText(screen.getAllByPlaceholderText("0.00")[0], "1");
-    await fireEvent.press(screen.getByText("Review Swap"));
-    await waitFor(() => expect(screen.getByText("swapExactTokensForTokens")).toBeTruthy());
+    await fireEvent.press(screen.getByText("Review swap"));
+    await waitFor(() => expect(screen.getByText("con_dex.swapExactTokensForTokens")).toBeTruthy());
     expect(mockEstimateChi).toHaveBeenCalledWith(expect.objectContaining({
       function: "swapExactTokensForTokens",
     }));
@@ -195,8 +195,8 @@ describe("TradeScreen", () => {
     await screen.rerender(<TradeScreen navigation={navigation} route={route} />);
     await waitFor(() => expect(mockSaveDexAvailability).toHaveBeenCalledTimes(2));
 
-    expect(screen.getByText("swapExactTokensForTokens")).toBeTruthy();
-    await fireEvent.press(screen.getByText("Send Swap"));
+    expect(screen.getByText("con_dex.swapExactTokensForTokens")).toBeTruthy();
+    await fireEvent.press(screen.getByText("Send swap"));
     await waitFor(() => expect(mockSendTransaction).toHaveBeenCalledWith(expect.objectContaining({
       function: "swapExactTokensForTokens",
     })));
@@ -210,9 +210,9 @@ describe("TradeScreen", () => {
     const screen = await render(<TradeScreen navigation={{ navigate: jest.fn() } as never} route={{} as never} />);
     await screen.findByText("Enter amount");
     await fireEvent.changeText(screen.getAllByPlaceholderText("0.00")[0], "1");
-    await fireEvent.press(await screen.findByText("Review Swap"));
-    await fireEvent.press(await screen.findByText("Send Swap"));
-    await fireEvent.press(await screen.findByText("Send Swap"));
+    await fireEvent.press(await screen.findByText("Review swap"));
+    await fireEvent.press(await screen.findByText("Send swap"));
+    await fireEvent.press(await screen.findByText("Send swap"));
     expect(mockSendTransaction).toHaveBeenCalledTimes(1);
     expect(screen.getByText(/Check Activity/)).toBeTruthy();
   });
@@ -241,12 +241,12 @@ describe("TradeScreen", () => {
         screen.getByText("Approval complete. Review and send the swap.")
       ).toBeTruthy()
     );
-    await waitFor(() => expect(screen.getByText("Review Swap")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("Review swap")).toBeTruthy());
 
-    await fireEvent.press(screen.getByText("Review Swap"));
+    await fireEvent.press(screen.getByText("Review swap"));
     await waitFor(() => expect(screen.getByText("Swap summary")).toBeTruthy());
     expect(screen.getByText("1.95457289 WTT")).toBeTruthy();
-    await fireEvent.press(screen.getByText("Send Swap"));
+    await fireEvent.press(screen.getByText("Send swap"));
 
     await waitFor(() =>
       expect(mockSendTransaction).toHaveBeenLastCalledWith({

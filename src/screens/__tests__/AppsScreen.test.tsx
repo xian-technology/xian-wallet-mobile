@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 const mockUseWallet = jest.fn() as jest.Mock;
 const mockApproveWalletConnectRequest = jest.fn() as jest.Mock;
 const mockPairWalletConnectUri = jest.fn() as jest.Mock;
+const mockDisconnect = jest.fn() as jest.Mock;
 const mockGetWalletConnectState = jest.fn() as jest.Mock;
 const mockUseCameraPermissions = jest.fn() as jest.Mock;
 
@@ -33,7 +34,7 @@ jest.mock("../../lib/walletconnect", () => ({
   approveWalletConnectProposal: jest.fn(),
   approveWalletConnectRequest: (...args: unknown[]) =>
     mockApproveWalletConnectRequest(...args),
-  disconnectWalletConnectSession: jest.fn(),
+  disconnectWalletConnectSession: (topic: string) => mockDisconnect(topic),
   extractWalletConnectUri: (value: string) => value.trim().startsWith("wc:") ? value.trim() : null,
   getWalletConnectState: () => mockGetWalletConnectState(),
   initializeWalletConnect: jest.fn(async () => undefined),
@@ -89,6 +90,49 @@ describe("AppsScreen", () => {
     await fireEvent.press(screen.getByText("Pair"));
 
     await waitFor(() => expect(mockPairWalletConnectUri).toHaveBeenCalledWith("wc:test-topic@2"));
+  });
+
+  it("lists connected apps and disconnects one after a yes", async () => {
+    mockGetWalletConnectState.mockImplementation(() => ({
+      configured: true, proposals: [], requests: [],
+      sessions: [{ topic: "topic-1", name: "SnakX", url: "https://dex.example" }],
+    }));
+    const screen = await render(<AppsScreen />);
+    expect(screen.getByText("https://dex.example")).toBeTruthy();
+    expect(screen.getByText("S")).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText("Disconnect SnakX"));
+    expect(mockDisconnect).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByText("Disconnect"));
+    await waitFor(() => expect(mockShowToast).toHaveBeenCalledWith("App disconnected.", "success"));
+    expect(mockDisconnect).toHaveBeenCalledWith("topic-1");
+  });
+
+  it("tells whose rule approves what, and for how long", async () => {
+    mockGetWalletConnectState.mockImplementation(() => ({
+      configured: true, proposals: [], requests: [], sessions: [{ topic: "topic-1", name: "SnakX" }],
+    }));
+    mockUseWallet.mockReturnValue({
+      state: {
+        trustedDappPolicies: [
+          { id: "a", origin: "wc:topic-1", chainId: "xian-1", contract: "currency", function: "transfer", argumentScope: "any" },
+          { id: "b", origin: "wc:0123456789abcdef", chainId: "xian-1", label: "Old rule", argumentScope: "exact", expiresAt: 1, lastUsedAt: 1 },
+        ],
+      },
+      refresh: mockRefresh, showToast: mockShowToast,
+    });
+    const screen = await render(<AppsScreen />);
+    const then = new Date(1).toLocaleString();
+    expect(screen.getByText("SnakX on xian-1\nAny arguments\nNo expiry")).toBeTruthy();
+    expect(screen.getByText(`01234567…cdef on xian-1\nThese exact arguments\nUntil ${then}\nLast used ${then}`)).toBeTruthy();
+    await fireEvent.press(screen.getAllByText("Revoke")[0]);
+    await waitFor(() => expect(mockShowToast).toHaveBeenCalledWith("Auto-approval rule revoked.", "success"));
+  });
+
+  it("says so when the build cannot connect to apps", async () => {
+    mockGetWalletConnectState.mockImplementation(() => ({ configured: false, proposals: [], requests: [], sessions: [] }));
+    const screen = await render(<AppsScreen />);
+    expect(screen.getByText(/This build cannot connect to apps/)).toBeTruthy();
+    expect(screen.queryByText("Scan QR")).toBeNull();
   });
 
   it("requires an in-app confirmation before broad auto-approval", async () => {

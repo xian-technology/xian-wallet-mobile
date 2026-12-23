@@ -5,14 +5,7 @@ import React, {
   useRef,
   useState,
 } from "react";
-import {
-  ActivityIndicator,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TouchableOpacity,
-  View,
-} from "react-native";
+import { ActivityIndicator, Pressable, ScrollView, View } from "react-native";
 import { pickPrivateFile, sharePrivateFile } from "../lib/private-files";
 import * as Clipboard from "expo-clipboard";
 import {
@@ -27,10 +20,15 @@ import {
   type PrivatePaymentScope,
   type PrivateWalletCommand,
 } from "@xian-tech/client/matrict-product";
+import { Amount } from "../components/Amount";
+import { Banner, Statement } from "../components/Banner";
 import { Button } from "../components/Button";
-import { Input } from "../components/Input";
-import { Card } from "../components/Card";
-import { colors } from "../theme/colors";
+import { Card, Fact } from "../components/Card";
+import { CODE_INPUT, Input, SECRET_INPUT } from "../components/Input";
+import { Group, Row } from "../components/Row";
+import { Screen } from "../components/Screen";
+import { Txt } from "../components/Txt";
+import { RADIUS, themed, useColors } from "../theme";
 import { createPrivatePayments } from "../lib/private-payments";
 import { PrivateEngine } from "../private/PrivateEngine";
 import type { PrivateEngineBridge } from "../private/bridge";
@@ -52,57 +50,55 @@ const visibility: Record<PrivatePaymentOperation, string> = {
     "Your fee payer and transaction timing are public. The payment amount and recipient are shielded.",
   withdraw: "The withdrawal amount and destination account appear on chain.",
 };
+
+const shortInvoice = (invoice: string) => `${invoice.slice(0, 17)}…${invoice.slice(-12)}`;
+
+/** The fingerprint lets two people compare an invoice too long to read out. */
+function Fingerprint({ invoice }: { invoice: string }) {
+  return <Fact label="Invoice fingerprint (SHA-256)" value={privateXianInvoiceFingerprint(invoice)} mono />;
+}
+
 function PaymentReview({ review }: { review: PrivatePaymentReview }) {
   const [expanded, setExpanded] = useState(false);
   const isInvoice = review.recipient.startsWith("xmi1:");
   return (
     <>
-      <Text style={styles.total}>
-        {formatPrivateXianAmount(review.amount)} XIAN
-      </Text>
-      <Text style={styles.body}>
-        {visibility[review.op]} The fee includes execution and half of any
-        unused chi, rounded down.
-      </Text>
-      <Text selectable style={styles.body}>
-        {[
-          `Destination · ${isInvoice ? review.recipient.slice(0, 17) + "…" + review.recipient.slice(-12) : review.recipient || "Your private wallet"}`,
-          `Public fee payer · ${review.sender}`,
-          `Maximum fee · ${review.chi} chi`,
-          `Network · ${review.scope.chain_id}`,
-          `Pool · ${review.scope.pool_id}`,
-          `Finalized height · ${review.height}`,
-        ].join("\n")}
-      </Text>
-      {isInvoice && (
-        <>
-          <Text style={styles.body}>Invoice fingerprint · SHA-256</Text>
-          <Text selectable style={styles.hash}>
-            {privateXianInvoiceFingerprint(review.recipient)}
-          </Text>
-        </>
-      )}
-      {isInvoice && (
-        <Button
-          title={expanded ? "Hide full invoice" : "Inspect full invoice"}
-          variant="secondary"
-          onPress={() => setExpanded(!expanded)}
+      <Statement
+        title={`${formatPrivateXianAmount(review.amount)} XIAN`}
+        note={visibility[review.op]}
+      />
+      <Card title={`Review · ${operationTitle[review.op]}`}>
+        <Fact
+          label="Destination"
+          value={isInvoice ? shortInvoice(review.recipient) : review.recipient || "Your private wallet"}
+          mono={review.recipient !== ""}
         />
-      )}
-      {isInvoice && expanded && (
-        <ScrollView nestedScrollEnabled style={styles.invoiceReview}>
-          <Text selectable style={styles.body}>
-            {review.recipient}
-          </Text>
-        </ScrollView>
-      )}
+        {isInvoice && <Fingerprint invoice={review.recipient} />}
+        <Fact label="Public fee payer" value={review.sender} mono />
+        <Fact label="Maximum fee" value={`${review.chi} chi`} />
+        <Fact label="Network" value={review.scope.chain_id} mono />
+        <Fact label="Pool" value={review.scope.pool_id} mono />
+        <Fact label="Finalized height" value={String(review.height)} />
+        <Txt kind="note" tone="muted">The fee includes execution and half of any unused chi, rounded down.</Txt>
+        {isInvoice && (
+          <Button title={expanded ? "Hide full invoice" : "Inspect full invoice"} variant="ghost" onPress={() => setExpanded(!expanded)} />
+        )}
+        {isInvoice && expanded && (
+          <ScrollView nestedScrollEnabled style={{ maxHeight: 130 }}>
+            <Txt selectable kind="mono">{review.recipient}</Txt>
+          </ScrollView>
+        )}
+      </Card>
     </>
   );
 }
+
 export function PrivatePaymentsScreen({
   route,
 }: Partial<Pick<RootStackScreenProps<"PrivatePayments">, "route">> = {}) {
   const { state, notifyActivityChanged } = useWallet();
+  const colors = useColors();
+  const styles = useStyles();
   const chain = state.networkPresets?.find(
     (p) => p.id === state.activeNetworkId,
   )?.chainId;
@@ -431,94 +427,82 @@ export function PrivatePaymentsScreen({
     top();
   }
   const busy = !!progress;
+  const locked = busy || !!review;
   const password = (
-    <Input
-      label="Private wallet password"
-      accessibilityLabel="Private wallet password"
-      value={secret}
-      onChangeText={setSecret}
-      secureTextEntry
-      autoCapitalize="none"
-      autoCorrect={false}
-    />
+    <Input {...SECRET_INPUT} label="Private wallet password" value={secret} onChangeText={setSecret} secureTextEntry />
   );
+  const recipientLabel =
+    op === "withdraw"
+      ? "Public XIAN account"
+      : op === "deposit"
+        ? "Private invoice (optional for self-deposit)"
+        : "Recipient’s private invoice";
   return (
-    <ScrollView
-      ref={page}
-      style={styles.page}
-      contentContainerStyle={styles.content}
-      keyboardShouldPersistTaps="handled"
+    <Screen
+      scrollRef={page}
+      footer={review && (
+        <>
+          <Button
+            title="Confirm and submit"
+            variant="sign"
+            disabled={busy}
+            onPress={() => {
+              setReview(null);
+              run("Submitting and waiting for the transaction receipt…", {
+                action: "approve",
+                id: review.id,
+              });
+            }}
+          />
+          <Button
+            title="Cancel"
+            disabled={busy}
+            variant="ghost"
+            onPress={() => {
+              setReview(null);
+              run("Canceling review…", { action: "cancel" });
+            }}
+          />
+        </>
+      )}
     >
       <PrivateEngine attach={attach} />
-      <Text style={styles.network}>
-        {state.activeNetworkName ?? state.activeNetworkId} · Native XIAN
-      </Text>
-      <View style={styles.tabs}>
+      <View accessibilityRole="tablist" style={styles.tabs}>
         {(["send", "receive", "manage"] as const).map((s) => (
-          <TouchableOpacity
+          <Pressable
             key={s}
             accessibilityRole="tab"
-            accessibilityState={{
-              selected: s === section,
-              disabled: busy || !!review,
-            }}
-            disabled={busy || !!review}
+            accessibilityState={{ selected: s === section, disabled: locked }}
+            disabled={locked}
             style={[styles.tab, section === s && styles.selected]}
             onPress={() => switchSection(s)}
           >
-            <Text
-              style={[styles.tabLabel, section === s && styles.selectedLabel]}
-            >
+            <Txt kind="label" tone={section === s ? "ink" : "muted"}>
               {s === "send" ? "Send" : s === "receive" ? "Receive" : "Manage"}
-            </Text>
-          </TouchableOpacity>
+            </Txt>
+          </Pressable>
         ))}
       </View>
       {!!progress && (
         <View style={styles.progress}>
-          <ActivityIndicator color={colors.accent} />
-          <Text accessibilityLiveRegion="polite" style={styles.body}>
-            {progress}
-          </Text>
+          <ActivityIndicator color={colors.ink} />
+          <Txt kind="label" accessibilityLiveRegion="polite" style={{ flex: 1 }}>{progress}</Txt>
         </View>
       )}
-      {!!message && (
-        <Text accessibilityLiveRegion="polite" selectable style={styles.body}>
-          {message}
-        </Text>
-      )}
+      {!!message && <Banner tone="muted">{message}</Banner>}
       {checked && (!enabled || editingPin) && !review && (
-        <Card title="Validating node profile">
-          <Text style={styles.body}>
-            Private XIAN requires a trusted network profile. Your chosen
-            validating node supplies the finalized pool history.
-          </Text>
+        <Card
+          title="Validating node profile"
+          subtitle="Private XIAN requires a trusted network profile. Your chosen validating node supplies the finalized pool history."
+        >
           {editingPin && scope && (
-            <Text
-              selectable
-              style={styles.hash}
-            >{`Network · ${scope.chain_id}\nPool · ${scope.pool_id}\nValidating node · ${state.rpcUrl}`}</Text>
+            <>
+              <Fact label="Network" value={scope.chain_id} mono />
+              <Fact label="Pool" value={scope.pool_id} mono />
+              <Fact label="Validating node" value={state.rpcUrl} mono />
+            </>
           )}
-          <Input
-            label="Trusted network profile JSON"
-            accessibilityLabel="Trusted network profile JSON"
-            value={pin}
-            onChangeText={setPin}
-            multiline
-            autoCapitalize="none"
-            autoCorrect={false}
-          />
-          {editingPin && (
-            <Button
-              title="Cancel profile change"
-              variant="secondary"
-              disabled={busy}
-              onPress={() => {
-                setEditingPin(false);
-                setPin("");
-              }}
-            />
-          )}
+          <Input {...CODE_INPUT} mono label="Trusted network profile JSON" value={pin} onChangeText={setPin} multiline />
           <Button
             title="Verify and enable"
             disabled={busy}
@@ -529,6 +513,17 @@ export function PrivatePaymentsScreen({
               })
             }
           />
+          {editingPin && (
+            <Button
+              title="Cancel profile change"
+              variant="ghost"
+              disabled={busy}
+              onPress={() => {
+                setEditingPin(false);
+                setPin("");
+              }}
+            />
+          )}
           {!exists && (
             <>
               {password}
@@ -543,11 +538,10 @@ export function PrivatePaymentsScreen({
         </Card>
       )}
       {enabled && !editingPin && !exists && (
-        <Card title="Set up private XIAN">
-          <Text style={styles.body}>
-            Choose a unique password of at least 12 characters for a new wallet.
-            To restore a backup, enter its original password.
-          </Text>
+        <Card
+          title="Set up private XIAN"
+          subtitle="Choose a unique password of at least 12 characters for a new wallet. To restore a backup, enter its original password."
+        >
           {password}
           <Button
             title="Create private wallet"
@@ -559,23 +553,15 @@ export function PrivatePaymentsScreen({
               })
             }
           />
-          <Button
-            title="Restore encrypted backup"
-            variant="secondary"
-            disabled={busy}
-            onPress={() => restore()}
-          />
+          <Button title="Restore encrypted backup" variant="secondary" disabled={busy} onPress={() => restore()} />
         </Card>
       )}
       {enabled && !!pending && (
-        <Card title="Pending transaction">
-          <Text style={styles.body}>
-            Check the receipt or resubmit the same approved bytes before
-            starting another payment.
-          </Text>
-          <Text selectable style={styles.hash}>
-            {pending}
-          </Text>
+        <Card
+          title="Pending transaction"
+          subtitle="Check the receipt or resubmit the same approved bytes before starting another payment."
+        >
+          <Txt selectable kind="mono">{pending}</Txt>
           <Button
             title="Check or resubmit approved transaction"
             disabled={busy}
@@ -586,40 +572,17 @@ export function PrivatePaymentsScreen({
         </Card>
       )}
       {review ? (
-        <Card title={`Review · ${operationTitle[review.op]}`}>
-          <PaymentReview review={review} />
-          <Button
-            title="Confirm and submit"
-            disabled={busy}
-            onPress={() => {
-              setReview(null);
-              run("Submitting and waiting for the transaction receipt…", {
-                action: "approve",
-                id: review.id,
-              });
-            }}
-          />
-          <Button
-            title="Cancel"
-            disabled={busy}
-            variant="secondary"
-            onPress={() => {
-              setReview(null);
-              run("Canceling review…", { action: "cancel" });
-            }}
-          />
-        </Card>
+        <PaymentReview review={review} />
       ) : (
         enabled &&
         !editingPin &&
         exists && (
           <>
             {section === "receive" && (
-              <Card title="Receive private XIAN">
-                <Text style={styles.body}>
-                  Create a one-time invoice for one sender. Share the complete
-                  file or copy the invoice.
-                </Text>
+              <Card
+                title="Receive private XIAN"
+                subtitle="Create a one-time invoice for one sender. Share the complete file or copy the invoice."
+              >
                 {password}
                 <Button
                   title="New one-time invoice"
@@ -633,17 +596,11 @@ export function PrivatePaymentsScreen({
                 />
                 {!!invoice && (
                   <>
-                    <Text selectable style={styles.hash}>
-                      {invoice.slice(0, 17)}…{invoice.slice(-12)}
-                    </Text>
-                    <Text style={styles.body}>
-                      Invoice fingerprint · SHA-256
-                    </Text>
-                    <Text selectable style={styles.hash}>
-                      {privateXianInvoiceFingerprint(invoice)}
-                    </Text>
+                    <Fact label="Invoice" value={shortInvoice(invoice)} mono />
+                    <Fingerprint invoice={invoice} />
                     <Button
                       title="Share invoice file"
+                      icon="share"
                       disabled={busy}
                       onPress={() =>
                         void perform("Sharing invoice…", (current) =>
@@ -658,6 +615,7 @@ export function PrivatePaymentsScreen({
                     />
                     <Button
                       title="Copy full invoice"
+                      icon="copy"
                       disabled={busy}
                       variant="secondary"
                       onPress={() =>
@@ -674,14 +632,12 @@ export function PrivatePaymentsScreen({
             {section === "manage" && !move && (
               <>
                 <Card title="Private balance">
-                  <Text style={styles.total}>
-                    {balance ? `${balance.amount} XIAN` : "Check balance"}
-                  </Text>
-                  <Text style={styles.body}>
+                  {balance && <Amount kind="display" value={balance.amount} unit="XIAN" />}
+                  <Txt kind="note" tone="muted">
                     {balance
                       ? `Finalized at height ${balance.height}`
-                      : "Scan finalized notes on your selected network."}
-                  </Text>
+                      : "Only you can see it. Your password opens your notes on this device."}
+                  </Txt>
                   {password}
                   <Button
                     title="Check finalized balance"
@@ -694,13 +650,12 @@ export function PrivatePaymentsScreen({
                     }
                   />
                 </Card>
-                <Card title="Move XIAN">
-                  <Text style={styles.body}>
-                    Deposits and withdrawals connect your public and private
-                    balances.
-                  </Text>
-                  <Button
+                <Group title="Move XIAN">
+                  <Row
                     title="Deposit XIAN"
+                    note="From your public balance to your private one"
+                    icon="arrow-down-left"
+                    leads="in"
                     disabled={busy || !!pending}
                     onPress={() => {
                       setMove("allowance");
@@ -708,57 +663,48 @@ export function PrivatePaymentsScreen({
                       top();
                     }}
                   />
-                  <Button
+                  <Row
                     title="Withdraw XIAN"
+                    note="Back to a public account"
+                    icon="arrow-up-right"
+                    leads="in"
                     disabled={busy || !!pending}
-                    variant="secondary"
                     onPress={() => {
                       setMove("withdraw");
                       setRecipient("");
                       top();
                     }}
                   />
-                </Card>
-                <Card title="Backup and recovery">
-                  <Text style={styles.body}>
-                    Keep the encrypted private wallet file and its password to
-                    recover your notes on this network.
-                  </Text>
-                  <Button
+                </Group>
+                <Group title="Backup and network">
+                  <Row
                     title="Save encrypted backup"
-                    variant="secondary"
+                    note="With its password it recovers your notes"
+                    icon="file-text"
                     disabled={busy}
                     onPress={() =>
                       run("Exporting encrypted backup…", { action: "export" })
                     }
                   />
-                  <Button
+                  <Row
                     title="Validating node profile"
-                    variant="secondary"
+                    note={state.activeNetworkName ?? state.activeNetworkId}
+                    icon="server"
+                    leads="in"
                     disabled={busy}
                     onPress={() => {
                       setEditingPin(!editingPin);
                       top();
                     }}
                   />
-                </Card>
+                </Group>
               </>
             )}
             {!pending && op && section !== "receive" && (
-              <Card
-                title={
-                  op === "transfer"
-                    ? "Pay with private XIAN"
-                    : operationTitle[op]
-                }
-              >
-                <Text style={styles.body}>{visibility[op]}</Text>
+              <Card title={op === "transfer" ? "Pay with private XIAN" : operationTitle[op]} subtitle={visibility[op]}>
                 {(op === "deposit" || op === "allowance") && (
                   <>
-                    <Text style={styles.body}>
-                      First approve the exact amount, then review the deposit
-                      separately.
-                    </Text>
+                    <Txt kind="note">First approve the exact amount, then review the deposit separately.</Txt>
                     <Button
                       title={
                         op === "allowance"
@@ -781,7 +727,6 @@ export function PrivatePaymentsScreen({
                 )}
                 <Input
                   label="Amount in XIAN"
-                  accessibilityLabel="Amount in XIAN"
                   value={amount}
                   editable={!busy && op !== "deposit"}
                   onChangeText={setAmount}
@@ -789,44 +734,21 @@ export function PrivatePaymentsScreen({
                 />
                 {op !== "allowance" && (
                   <Input
-                    label={
-                      op === "withdraw"
-                        ? "Public XIAN account"
-                        : op === "deposit"
-                          ? "Private invoice (optional for self-deposit)"
-                          : "Recipient’s private invoice"
-                    }
-                    accessibilityLabel={
-                      op === "withdraw"
-                        ? "Public XIAN account"
-                        : op === "deposit"
-                          ? "Private invoice (optional for self-deposit)"
-                          : "Recipient’s private invoice"
-                    }
+                    {...CODE_INPUT}
+                    mono
+                    label={recipientLabel}
                     value={recipient}
                     editable={!busy}
                     onChangeText={setRecipient}
-                    style={styles.recipient}
+                    style={{ maxHeight: 104 }}
                     multiline
                     maxLength={PRIVATE_XIAN_INVOICE_FILE_MAX_BYTES}
-                    autoCapitalize="none"
-                    autoCorrect={false}
                   />
                 )}
                 {(op === "transfer" || op === "deposit") && (
                   <>
-                    <Button
-                      title="Open invoice file"
-                      variant="secondary"
-                      disabled={busy}
-                      onPress={() => importInvoice(true)}
-                    />
-                    <Button
-                      title="Paste private invoice"
-                      variant="secondary"
-                      disabled={busy}
-                      onPress={() => importInvoice(false)}
-                    />
+                    <Button title="Open invoice file" icon="folder" variant="secondary" disabled={busy} onPress={() => importInvoice(true)} />
+                    <Button title="Paste private invoice" icon="clipboard" variant="secondary" disabled={busy} onPress={() => importInvoice(false)} />
                   </>
                 )}
                 {op !== "allowance" && password}
@@ -839,44 +761,21 @@ export function PrivatePaymentsScreen({
                         : "e.g. 44000"
                   }
                   label="Maximum fee budget in chi"
-                  accessibilityLabel="Maximum fee budget in chi"
                   value={chi}
                   onChangeText={setChi}
                   keyboardType="number-pad"
                 />
-                <Button
-                  title="Review payment"
-                  disabled={busy}
-                  onPress={() => prepare()}
-                />
-                {op === "allowance" ? (
-                  <>
-                    <Text style={styles.body}>
-                      For an estimate, share this public allowance and fee payer
-                      with your validating node before signing. A manual budget
-                      keeps the draft on this device.
-                    </Text>
-                    <Button
-                      title="Estimate with validating node"
-                      variant="secondary"
-                      disabled={busy}
-                      onPress={() => prepare(true)}
-                    />
-                  </>
-                ) : (
-                  <Text style={styles.body}>
-                    Keep the prepared transaction on this device until you
-                    confirm. The sample fee budget is from a test network.
-                    Network costs can change.
-                  </Text>
+                <Txt kind="note" tone="muted">
+                  {op === "allowance"
+                    ? "For an estimate, share this public allowance and fee payer with your validating node before signing. A manual budget keeps the draft on this device."
+                    : "Keep the prepared transaction on this device until you confirm. The sample fee budget is from a test network. Network costs can change."}
+                </Txt>
+                <Button title="Review payment" disabled={busy} onPress={() => prepare()} />
+                {op === "allowance" && (
+                  <Button title="Estimate with validating node" variant="secondary" disabled={busy} onPress={() => prepare(true)} />
                 )}
                 {section === "manage" && (
-                  <Button
-                    title="Back to balance"
-                    variant="secondary"
-                    disabled={busy}
-                    onPress={() => switchSection("manage")}
-                  />
+                  <Button title="Back to balance" variant="ghost" disabled={busy} onPress={() => switchSection("manage")} />
                 )}
               </Card>
             )}
@@ -885,50 +784,22 @@ export function PrivatePaymentsScreen({
       )}
       {receipt && !review && (
         <Card title="Latest receipt">
-          <Text style={styles.body}>
+          <Txt kind="label" tone={receipt.failed ? "danger" : receipt.finalized ? "ok" : "warning"}>
             {receipt.failed
               ? "Failed on chain"
               : receipt.finalized
                 ? "Finalized"
                 : "Confirmation pending"}
-          </Text>
-          <Text selectable style={styles.hash}>
-            {receipt.hash}
-          </Text>
+          </Txt>
+          <Txt selectable kind="mono">{receipt.hash}</Txt>
         </Card>
       )}
-    </ScrollView>
+    </Screen>
   );
 }
-const styles = StyleSheet.create({
-  page: { flex: 1, backgroundColor: colors.bg0 },
-  content: { padding: 16, paddingBottom: 40, gap: 12 },
-  body: { color: colors.fg, fontSize: 14, lineHeight: 21 },
-  hash: { color: colors.fg, fontFamily: "monospace", fontSize: 13 },
-  total: { color: colors.fg, fontSize: 28, fontWeight: "700" },
-  network: { color: colors.fg, fontSize: 13 },
-  recipient: { maxHeight: 90 },
-  invoiceReview: { maxHeight: 90 },
-  tabs: {
-    flexDirection: "row",
-    backgroundColor: colors.bg2,
-    borderRadius: 12,
-    padding: 3,
-  },
-  tab: {
-    flex: 1,
-    minHeight: 44,
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: 10,
-  },
-  selected: { backgroundColor: colors.accent },
-  tabLabel: { color: colors.fg, fontWeight: "600" },
-  selectedLabel: { color: colors.accentText },
-  progress: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-    paddingRight: 20,
-  },
-});
+const useStyles = themed((colors) => ({
+  tabs: { flexDirection: "row", padding: 4, borderRadius: 999, backgroundColor: colors.sunken },
+  tab: { flex: 1, minHeight: 40, alignItems: "center", justifyContent: "center", borderRadius: 999 },
+  selected: { backgroundColor: colors.raised },
+  progress: { flexDirection: "row", alignItems: "center", gap: 12, padding: 14, borderRadius: RADIUS, backgroundColor: colors.sunken }
+}));

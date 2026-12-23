@@ -18,7 +18,8 @@ import {
 } from "./storage";
 import { loadUnlockedWalletMaterial } from "./wallet-controller";
 import { XianRpcClient } from "./rpc-client";
-import { loadPreferences, savePreferences, type Preferences } from "./preferences";
+import { DEFAULT_PREFERENCES, loadPreferences, savePreferences, type Preferences } from "./preferences";
+import { applyTheme } from "../theme";
 import {
   activityNetworkKey,
   makeLocalActivityTx,
@@ -122,7 +123,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
 
   const [controller, setController] = useState<WalletContextValue["controller"]>(null);
   const [toast, setToast] = useState<ToastMessage>(null);
-  const [prefs, setPrefs] = useState<Preferences>({ quickActionsPosition: "top", hideQuickActionLabels: false });
+  const [prefs, setPrefs] = useState(DEFAULT_PREFERENCES);
   const [activityRefreshRequest, setActivityRefreshRequest] = useState<ActivityRefreshRequest | null>(null);
   const rpcRef = useRef(new XianRpcClient("http://127.0.0.1:26657"));
   const toastTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -147,6 +148,8 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     setPrefs(next);
     await savePreferences(next);
   }, [prefs]);
+
+  useEffect(() => applyTheme(prefs.theme), [prefs.theme]);
 
   const activityKey = activityNetworkKey(state);
   const notifyActivityChanged = useCallback((tx?: SubmittedActivityTx) => {

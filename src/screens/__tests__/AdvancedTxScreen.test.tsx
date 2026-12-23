@@ -73,7 +73,7 @@ describe("AdvancedTxScreen", () => {
     await waitFor(() => expect(screen.getByText("inspect")).toBeTruthy());
     await fireEvent.press(screen.getByText("inspect"));
     await fireEvent.changeText(screen.getByPlaceholderText("dict value"), '{"amount":1}');
-    await fireEvent.press(screen.getByText("Review Transaction"));
+    await fireEvent.press(screen.getByText("Review transaction"));
     await waitFor(() => expect(mockEstimateChi).toHaveBeenCalled());
     const kwargs = (mockEstimateChi.mock.calls[0][0] as { kwargs: Record<string, unknown> }).kwargs;
     expect(Object.hasOwn(kwargs, "__proto__")).toBe(true);
@@ -90,9 +90,9 @@ describe("AdvancedTxScreen", () => {
     await fireEvent.changeText(screen.getByPlaceholderText("e.g. currency"), "con_token");
     await act(async () => { jest.advanceTimersByTime(500); });
     await fireEvent.press(await screen.findByText("ping"));
-    await fireEvent.press(screen.getByText("Review Transaction"));
-    await fireEvent.press(await screen.findByText("Send Transaction"));
-    await fireEvent.press(await screen.findByText("Send Transaction"));
+    await fireEvent.press(screen.getByText("Review transaction"));
+    await fireEvent.press(await screen.findByText("Send transaction"));
+    await fireEvent.press(await screen.findByText("Send transaction"));
     expect(mockSendTransaction).toHaveBeenCalledTimes(1);
     expect(screen.getByText(/Check Activity/)).toBeTruthy();
   });
@@ -117,12 +117,12 @@ describe("AdvancedTxScreen", () => {
     await waitFor(() => expect(screen.getByText("ping")).toBeTruthy());
     await fireEvent.press(screen.getByText("ping"));
     await fireEvent.changeText(screen.getByPlaceholderText("Auto-estimate"), "50000");
-    await fireEvent.press(screen.getByText("Review Transaction"));
+    await fireEvent.press(screen.getByText("Review transaction"));
 
     await waitFor(() => expect(screen.getByText(/x what the call needs \(312 chi\)/)).toBeTruthy());
     await fireEvent.press(screen.getByText("Use estimate (314 chi)"));
     expect(screen.queryByText(/what the call needs/)).toBeNull();
-    await fireEvent.press(screen.getByText("Send Transaction"));
+    await fireEvent.press(screen.getByText("Send transaction"));
 
     await waitFor(() =>
       expect(mockSendTransaction).toHaveBeenCalledWith(expect.objectContaining({ function: "ping", chi: 314 }))
@@ -171,13 +171,13 @@ describe("AdvancedTxScreen", () => {
     );
     await fireEvent.changeText(screen.getByPlaceholderText("bool value"), "true");
     await fireEvent.changeText(screen.getByPlaceholderText("Auto-estimate"), "9007199254740995");
-    await fireEvent.press(screen.getByText("Review Transaction"));
+    await fireEvent.press(screen.getByText("Review transaction"));
 
     // The manual limit is simulated only to tell what its unused chi costs.
     await waitFor(() => expect(mockEstimateChi).toHaveBeenCalledTimes(1));
-    await waitFor(() => expect(screen.getByText("Send Transaction")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("Send transaction")).toBeTruthy());
 
-    await fireEvent.press(screen.getByText("Send Transaction"));
+    await fireEvent.press(screen.getByText("Send transaction"));
 
     await waitFor(() =>
       expect(mockSendTransaction).toHaveBeenCalledWith({
@@ -260,7 +260,7 @@ describe("AdvancedTxScreen", () => {
 
     await fireEvent.changeText(screen.getByPlaceholderText("e.g. currency"), "currency");
     await fireEvent.changeText(screen.getByPlaceholderText("e.g. transfer"), "approve");
-    await fireEvent.press(screen.getByText("Review Transaction"));
+    await fireEvent.press(screen.getByText("Review transaction"));
 
     await waitFor(() =>
       expect(mockEstimateChi).toHaveBeenCalledWith({
@@ -271,7 +271,7 @@ describe("AdvancedTxScreen", () => {
       })
     );
 
-    await fireEvent.press(screen.getByText("Send Transaction"));
+    await fireEvent.press(screen.getByText("Send transaction"));
 
     await waitFor(() =>
       expect(mockSendTransaction).toHaveBeenCalledWith({
@@ -295,7 +295,7 @@ describe("AdvancedTxScreen", () => {
 
     await fireEvent.changeText(screen.getByPlaceholderText("e.g. currency"), "con_first");
     await fireEvent.changeText(screen.getByPlaceholderText("e.g. transfer"), "inspect");
-    const pendingReview = fireEvent.press(screen.getByText("Review Transaction"));
+    const pendingReview = fireEvent.press(screen.getByText("Review transaction"));
     await waitFor(() => expect(mockEstimateChi).toHaveBeenCalledWith(
       expect.objectContaining({ contract: "con_first", function: "inspect" })
     ));
@@ -305,8 +305,8 @@ describe("AdvancedTxScreen", () => {
     await pendingReview;
 
     expect(screen.getByText("con_first")).toBeTruthy();
-    expect(screen.getByText("100 (~5 XIAN)")).toBeTruthy();
-    await fireEvent.press(screen.getByText("Send Transaction"));
+    expect(screen.getByText("5 XIAN (100 chi)")).toBeTruthy();
+    await fireEvent.press(screen.getByText("Send transaction"));
     await waitFor(() => expect(mockSendTransaction).toHaveBeenCalledWith(
       expect.objectContaining({ contract: "con_first", function: "inspect", chi: 100 })
     ));

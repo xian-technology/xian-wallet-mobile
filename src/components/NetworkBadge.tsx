@@ -1,10 +1,13 @@
 import React, { useEffect, useState, useCallback } from "react";
-import { View, Text, StyleSheet, TouchableOpacity } from "react-native";
-import { colors } from "../theme/colors";
+import { Pressable, View } from "react-native";
+import { themed, useColors } from "../theme";
 import { useWallet } from "../lib/wallet-context";
 import { lightTap } from "../lib/haptics";
+import { Txt } from "./Txt";
 
 export function NetworkBadge() {
+  const colors = useColors();
+  const styles = useStyles();
   const { state, rpc, refresh, refreshBalances, showToast } = useWallet();
   const [status, setStatus] = useState<"checking" | "online" | "offline">("checking");
 
@@ -17,9 +20,12 @@ export function NetworkBadge() {
           setTimeout(() => reject(new Error("timeout")), 3000)
         ),
       ]);
-      setStatus(chainId ? "online" : "offline");
+      const found = chainId ? "online" : "offline";
+      setStatus(found);
+      return found;
     } catch {
       setStatus("offline");
+      return "offline";
     }
   }, [rpc]);
 
@@ -30,46 +36,43 @@ export function NetworkBadge() {
   }, [checkStatus]);
 
   const dotColor =
-    status === "online" ? colors.success :
+    status === "online" ? colors.ok :
     status === "offline" ? colors.danger :
     colors.warning;
 
   const handlePress = async () => {
     lightTap();
-    showToast("Refreshing...", "info");
-    await checkStatus();
+    showToast("Refreshing…", "info");
+    const found = await checkStatus();
     await refresh();
     await refreshBalances();
-    showToast(status === "online" ? "Connected." : "Node unreachable.", status === "online" ? "success" : "warning");
+    showToast(found === "online" ? "Connected." : "Node unreachable.", found === "online" ? "success" : "warning");
   };
 
   return (
-    <TouchableOpacity style={styles.badge} onPress={handlePress}>
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`${state.activeNetworkName ?? "Network"}, ${status}. Refresh`}
+      onPress={handlePress}
+      style={styles.badge}
+    >
       <View style={[styles.dot, { backgroundColor: dotColor }]} />
-      <Text style={styles.label}>{state.activeNetworkName ?? "Network"}</Text>
-    </TouchableOpacity>
+      <Txt kind="label" tone="ink2" numberOfLines={1}>{state.activeNetworkName ?? "Network"}</Txt>
+    </Pressable>
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themed((colors) => ({
   badge: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 6,
-    paddingVertical: 4,
-    paddingHorizontal: 10,
-    borderRadius: 12,
-    backgroundColor: colors.bg2,
-    marginRight: 8,
+    gap: 7,
+    maxWidth: 170,
+    paddingVertical: 6,
+    paddingHorizontal: 12,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: colors.line
   },
-  dot: {
-    width: 7,
-    height: 7,
-    borderRadius: 4,
-  },
-  label: {
-    fontSize: 12,
-    fontWeight: "600",
-    color: colors.muted,
-  },
-});
+  dot: { width: 7, height: 7, borderRadius: 4 }
+}));

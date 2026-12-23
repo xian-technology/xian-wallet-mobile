@@ -1,28 +1,25 @@
 import { fixedUnits } from "@xian-tech/dex";
 import { fixed } from "@xian-tech/client";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import {
-  ActivityIndicator,
-  FlatList,
-  Keyboard,
-  KeyboardAvoidingView,
-  Modal,
-  Platform,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  View,
-} from "react-native";
+import { Animated, Keyboard, Pressable, TextInput, View } from "react-native";
 import { Feather } from "@expo/vector-icons";
 
-import { ReviewActions } from "../components/ReviewActions";
+import { Banner, Statement, type Tone } from "../components/Banner";
 import { Button } from "../components/Button";
-import { Card } from "../components/Card";
+import { Card, Fact } from "../components/Card";
+import { Choices } from "../components/Choices";
+import { Disclosure } from "../components/Disclosure";
+import { usePressScale } from "../components/motion";
+import { ReviewActions } from "../components/ReviewActions";
+import { Group, Row } from "../components/Row";
+import { Screen, Working } from "../components/Screen";
+import { Sheet } from "../components/Sheet";
 import { TokenAvatar } from "../components/TokenAvatar";
+import { Txt } from "../components/Txt";
+import { formatBalance, formatNumber } from "../lib/format";
+import { formatFee } from "../lib/unused-chi";
 import { assetSubline } from "../lib/assets";
-import { colors } from "../theme/colors";
+import { fonts, RADIUS, themed, useColors, useScheme } from "../theme";
 import {
   blockedIntermediateToken,
   buildDexQuote,
@@ -77,17 +74,23 @@ const SLIPPAGE_OPTIONS = [50, 100, 300, 500];
 const DEADLINE_OPTIONS = [10, 20, 30, 60];
 
 function formatTradeNumber(value: number | string): string {
-  if (typeof value === "string") return value;
+  if (typeof value === "string") return formatBalance(value, 18);
   if (!Number.isFinite(value)) {
     return "-";
   }
   const normalized = Object.is(value, -0) ? 0 : value;
   const abs = Math.abs(normalized);
   const maximumFractionDigits = abs >= 1 ? 6 : 8;
-  return normalized.toLocaleString(undefined, {
+  return formatNumber(normalized, {
     minimumFractionDigits: 0,
     maximumFractionDigits,
   });
+}
+
+/** What fits a panel; the facts below it have the rest. */
+function formatPanelAmount(value: string): string {
+  const size = Number(value);
+  return formatBalance(value, size >= 1000 ? 2 : size >= 1 ? 4 : 8);
 }
 
 function formatBps(bps: number): string {
@@ -99,22 +102,10 @@ function formatPriceImpact(value: number): string {
 }
 
 function percentText(value: number, minimumFractionDigits: number): string {
-  return `${value.toLocaleString(undefined, {
+  return `${formatNumber(value, {
     minimumFractionDigits,
     maximumFractionDigits: 2,
   })}%`;
-}
-
-function formatChi(estimated: number | null, chiRate: number | null): string {
-  if (estimated == null) {
-    return "-";
-  }
-  if (!chiRate || chiRate <= 0) {
-    return estimated.toLocaleString();
-  }
-  return `${estimated.toLocaleString()} (~${(estimated / chiRate).toLocaleString(undefined, {
-    maximumFractionDigits: 8,
-  })} XIAN)`;
 }
 
 function unavailableSnapshot(reason: string): WalletDexSnapshot {
@@ -145,6 +136,7 @@ function tradeSwapFunction(snapshot: WalletDexSnapshot, quote: DexQuote): string
 
 export function TradeScreen({ navigation }: RootStackScreenProps<"Trade">) {
   const { state, rpc, refreshBalances, showToast, notifyActivityChanged } = useWallet();
+  const styles = useStyles();
   const [step, setStep] = useState<Step>("draft");
   const review = useTransactionReview(state, () => setStep("draft"));
   const [snapshot, setSnapshot] = useState<WalletDexSnapshot | null>(null);
@@ -240,6 +232,7 @@ export function TradeScreen({ navigation }: RootStackScreenProps<"Trade">) {
       : { quote: null, error: "No route exists between these tokens." };
   }, [amount, fromToken, snapshot, toToken]);
 
+  const isTracked = (token: WalletDexTokenInfo | null) => state.watchedAssets.some(({ contract }) => contract === token?.contract);
   const from = tokenByContract(snapshot, fromToken);
   const to = tokenByContract(snapshot, toToken);
   const blocked = snapshot && quoteState.quote
@@ -488,64 +481,8 @@ export function TradeScreen({ navigation }: RootStackScreenProps<"Trade">) {
     setPickerKind(null);
   };
 
-  const tokenPickerModal = (
-    <Modal visible={pickerKind != null} transparent animationType="slide">
-      <View style={styles.modalOverlay}>
-        <View style={styles.modalContent}>
-          <View style={styles.modalHeader}>
-            <Text style={styles.modalTitle}>Select Token</Text>
-            <TouchableOpacity onPress={() => setPickerKind(null)}>
-              <Feather name="x" size={22} color={colors.fg} />
-            </TouchableOpacity>
-          </View>
-          <FlatList
-            data={tokens.filter((token) =>
-              pickerKind === "from" ? token.contract !== toToken : token.contract !== fromToken
-            )}
-            keyExtractor={(token) => token.contract}
-            renderItem={({ item }) => {
-              const symbol = tokenSymbol(item);
-              const isActive = item.contract === (pickerKind === "from" ? fromToken : toToken);
-              return (
-                <TouchableOpacity
-                  style={[styles.tokenPickerItem, isActive && styles.tokenPickerActive]}
-                  onPress={() => selectToken(item)}
-                >
-                  <TokenAvatar
-                    contract={item.contract}
-                    symbol={symbol}
-                    icon={item.logoUrl ?? item.logoSvg ?? undefined}
-                    tracked={state.watchedAssets.some((asset) => asset.contract === item.contract)}
-                    size={32}
-                    textSize={14}
-                    backgroundColor={item.contract === "currency" ? colors.accentDim : colors.bg2}
-                  />
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.tokenPickerSym}>{symbol}</Text>
-                    <Text style={styles.tokenPickerName} numberOfLines={1}>
-                      {assetSubline(item)}
-                    </Text>
-                  </View>
-                  <Text style={styles.tokenPickerBalance}>{formatTradeNumber(item.balance)}</Text>
-                  {isActive && <Feather name="check" size={18} color={colors.accent} />}
-                </TouchableOpacity>
-              );
-            }}
-          />
-        </View>
-      </View>
-    </Modal>
-  );
-
   if (step === "approving" || step === "swapping") {
-    return (
-      <View style={[styles.container, styles.centered]}>
-        <ActivityIndicator size="large" color={colors.accent} />
-        <Text style={styles.busyText}>
-          {step === "approving" ? "Approving token..." : "Sending swap..."}
-        </Text>
-      </View>
-    );
+    return <Working label={step === "approving" ? "Approving…" : "Swapping…"} />;
   }
 
   if (step === "review" && reviewedSwap) {
@@ -553,386 +490,266 @@ export function TradeScreen({ navigation }: RootStackScreenProps<"Trade">) {
     const reviewFrom = tokenByContract(snapshot, fromToken);
     const reviewTo = tokenByContract(snapshot, toToken);
     const minOut = (kwargs.amountOutMin as { __fixed__: string }).__fixed__;
+    const impact = Number(quote.priceImpact) * 100;
     return (
-      <View style={styles.container}>
-        <ScrollView contentContainerStyle={styles.scroll}>
-          <Card title="Swap summary">
-            <Row label="From" value={`${formatTradeNumber(quote.amountIn)} ${tokenSymbol(reviewFrom)} · ${fromToken}`} />
-            <Row label="To" value={`~${formatTradeNumber(quote.amountOut)} ${tokenSymbol(reviewTo)} · ${toToken}`} />
-            <Row label="Minimum received" value={`${formatTradeNumber(minOut)} ${tokenSymbol(reviewTo)}`} />
-            <Row label="Price impact" value={formatPriceImpact(Number(quote.priceImpact) * 100)} tone={Number(quote.priceImpact) >= 0.05 ? "danger" : undefined} />
-            <View style={styles.sectionLabelWrap}>
-              <Text style={styles.sectionLabel}>Route</Text>
-            </View>
-            <View style={styles.routeWrap}>
-              {routeContracts(quote).map((contract, index, contracts) => {
-                const token = tokenByContract(snapshot, contract);
-                return (
-                  <React.Fragment key={`${contract}-${index}`}>
-                    <Text style={styles.routeToken}>{tokenSymbol(token) || contract.slice(0, 6)}</Text>
-                    {index < contracts.length - 1 && <Feather name="chevron-right" size={14} color={colors.muted} />}
-                  </React.Fragment>
-                );
-              })}
-            </View>
-            <View style={styles.sectionLabelWrap}>
-              <Text style={styles.sectionLabel}>Transaction</Text>
-            </View>
-            <Row label="Contract" value={DEX_ROUTER} mono />
-            <Row label="Function" value={fn} />
-          </Card>
-
-          <Card title="Transaction fee">
-            <Row label="Chi" value={formatChi(estimate.estimated, chiRate)} />
-          </Card>
-
-          {error && <View style={styles.errorBanner}><Text style={styles.errorText}>{error}</Text></View>}
-        </ScrollView>
-        <View style={styles.stickyBottom}>
-          <ReviewActions title="Send Swap" review={review} send={handleSend} edit={() => setStep("draft")} />
-        </View>
-      </View>
+      <Screen
+        footer={
+          <>
+            {error && <Banner tone="danger">{error}</Banner>}
+            <ReviewActions title="Send swap" review={review} send={handleSend} edit={() => setStep("draft")} />
+          </>
+        }
+      >
+        <Statement
+          lead={<TokenPair from={reviewFrom} to={reviewTo} />}
+          title={`${formatTradeNumber(quote.amountIn)} ${tokenSymbol(reviewFrom)}`}
+          note={`for about ${formatTradeNumber(quote.amountOut)} ${tokenSymbol(reviewTo)}`}
+        />
+        <Card title="Swap summary">
+          <Fact label="You pay with" value={fromToken} mono />
+          <Fact label="You receive" value={toToken} mono />
+          <Fact label="At least" value={`${formatTradeNumber(minOut)} ${tokenSymbol(reviewTo)}`} />
+          <Fact label="Price impact" value={formatPriceImpact(impact)} tone={impactTone(impact)} />
+          <Fact label="Route" value={routeText(snapshot, quote)} />
+        </Card>
+        <Card>
+          <Fact label="Fee" value={formatFee(estimate.estimated, chiRate)} />
+          <Fact label="Call" value={`${DEX_ROUTER}.${fn}`} mono />
+        </Card>
+      </Screen>
     );
   }
 
+  const quote = quoteState.quote;
+  const priceImpact = quote ? Number(quote.priceImpact) * 100 : 0;
   const primaryLabel = snapshotLoading
-    ? "Loading markets..."
+    ? "Loading markets…"
     : tokens.length < 2
       ? "No swap tokens"
-      : !quoteState.quote
+      : !quote
         ? "Enter amount"
         : insufficient
-          ? `Insufficient ${tokenSymbol(from)}`
+          ? `Not enough ${tokenSymbol(from)}`
           : blocked
             ? "Route unavailable"
             : needsApproval
               ? `Approve ${tokenSymbol(from)}`
-              : "Review Swap";
-
-  const quote = quoteState.quote;
-  const priceImpact = quote ? Number(quote.priceImpact) * 100 : 0;
-  const useSupporting = snapshot && quote ? useSupportingFeeRoute(snapshot, quote) : false;
+              : "Review swap";
+  const notices: Array<{ tone: Tone; text: string } | false> = [
+    snapshotError !== null && { tone: "warning", text: snapshotError },
+    approvalNotice !== null && canReview && { tone: "ok", text: approvalNotice },
+    quoteState.error !== null && { tone: "warning", text: quoteState.error },
+    blocked !== null && { tone: "danger", text: `Route unavailable: ${blocked} is fee-on-transfer.` },
+    priceImpact >= HIGH_IMPACT && { tone: "danger", text: "This trade moves the price a lot. Consider a smaller one." },
+    error !== null && { tone: "danger", text: error }
+  ];
+  const choices = tokens.filter((token) => token.contract !== (pickerKind === "from" ? toToken : fromToken));
+  const chosen = pickerKind === "from" ? fromToken : toToken;
+  const openPicker = (kind: PickerKind) => () => {
+    lightTap();
+    Keyboard.dismiss();
+    setPickerKind(kind);
+  };
 
   return (
-    <KeyboardAvoidingView style={styles.container} behavior={Platform.OS === "ios" ? "padding" : undefined}>
-      {tokenPickerModal}
-      <ScrollView contentContainerStyle={styles.scroll}>
-        <Card
-          title="Swap"
-          subtitle={`Swap through ${DEX_ROUTER} on ${state.activeNetworkName ?? "this network"}.`}
-        >
-          {snapshotLoading && (
-            <View style={styles.inlineLoading}>
-              <ActivityIndicator size="small" color={colors.accent} />
-              <Text style={styles.loadingText}>Loading markets...</Text>
-            </View>
-          )}
-
-          {snapshotError && (
-            <View style={styles.warningBanner}>
-              <Text style={styles.warningText}>{snapshotError}</Text>
-            </View>
-          )}
-
-          {approvalNotice && canReview && (
-            <InlineBanner tone="success" text={approvalNotice} />
-          )}
-
-          <TradePanel
-            label="From"
-            token={from}
-            amount={amount}
-            editable
-            balanceAction={handleMax}
-            onAmountChange={(value) => {
-              setAmount(value);
-              setReviewedSwap(null);
-              setApprovalNotice(null);
-            }}
-            onSelectToken={() => {
-              lightTap();
-              Keyboard.dismiss();
-              setPickerKind("from");
-            }}
-          />
-
-          <TouchableOpacity style={styles.flipButton} onPress={handleFlip}>
-            <Feather name="repeat" size={18} color={colors.accent} />
-          </TouchableOpacity>
-
-          <TradePanel
-            label="To"
-            token={to}
-            amount={quote ? formatTradeNumber(quote.amountOut) : ""}
-            onSelectToken={() => {
-              lightTap();
-              Keyboard.dismiss();
-              setPickerKind("to");
-            }}
-          />
-
-          <View style={styles.settingsGrid}>
-            <OptionGroup
-              label="Slippage"
-              options={SLIPPAGE_OPTIONS}
-              value={slippageBps}
-              format={formatBps}
-              onChange={(next) => {
-                lightTap();
-                setSlippageBps(next);
-                setReviewedSwap(null);
-              }}
-            />
-            <OptionGroup
-              label="Deadline"
-              options={DEADLINE_OPTIONS}
-              value={deadlineMinutes}
-              format={(minutes) => `${minutes} min`}
-              onChange={(next) => {
-                lightTap();
-                setDeadlineMinutes(next);
-                setReviewedSwap(null);
-              }}
-            />
-          </View>
-
-          {quoteState.error && <InlineBanner tone="warning" text={quoteState.error} />}
-          {quote && (
-            <View style={styles.quoteBox}>
-              <Row label="Rate" value={`1 ${tokenSymbol(from)} ~ ${formatTradeNumber(Number(quote.amountOut) / Number(quote.amountIn))} ${tokenSymbol(to)}`} />
-              <Row label={`Min received (${formatBps(slippageBps)})`} value={`${formatTradeNumber(minReceived(quote, slippageBps))} ${tokenSymbol(to)}`} />
-              <Row label="Price impact" value={formatPriceImpact(priceImpact)} tone={priceImpact >= 5 ? "danger" : priceImpact >= 1.5 ? "warning" : undefined} />
-              <Row label="DEX fee" value={formatBps(quote.feeBps)} />
-              <View style={styles.detailRow}>
-                <Text style={styles.detailLabel}>Route</Text>
-                <View style={styles.routeWrapCompact}>
-                  {routeContracts(quote).map((contract, index, contracts) => {
-                    const token = tokenByContract(snapshot, contract);
-                    return (
-                      <React.Fragment key={`${contract}-${index}`}>
-                        <Text style={styles.routeTokenCompact}>{tokenSymbol(token) || contract.slice(0, 6)}</Text>
-                        {index < contracts.length - 1 && <Feather name="chevron-right" size={12} color={colors.muted} />}
-                      </React.Fragment>
-                    );
-                  })}
-                </View>
-              </View>
-              {quote.hops.length > 1 && <InlineBanner tone="info" text={`${quote.hops.length} hops. Best route auto-selected.`} />}
-              {useSupporting && <InlineBanner tone="warning" text="Using fee-on-transfer compatible route." />}
-              {blocked && <InlineBanner tone="danger" text={`Route unavailable: ${blocked} is fee-on-transfer.`} />}
-              {priceImpact >= 5 && <InlineBanner tone="danger" text="Price impact is high. Consider a smaller trade." />}
-            </View>
-          )}
-        </Card>
-
-        {error && <View style={styles.errorBanner}><Text style={styles.errorText}>{error}</Text></View>}
-      </ScrollView>
-
-      <View style={styles.stickyBottom}>
+    <Screen
+      footer={
         <Button
           title={primaryLabel}
+          variant={needsApproval && !insufficient && !blocked ? "sign" : "primary"}
           onPress={needsApproval ? handleApprove : handleReview}
           loading={snapshotLoading}
           disabled={snapshotLoading || (!canReview && !needsApproval)}
         />
-        <Button title="Refresh Markets" variant="ghost" onPress={() => { lightTap(); void refreshSnapshot(true); }} />
+      }
+    >
+      <View style={styles.sides}>
+        <TradeSide
+          label="You pay"
+          token={from}
+          amount={amount}
+          onMax={handleMax}
+          onAmountChange={(value) => {
+            setAmount(value);
+            setReviewedSwap(null);
+            setApprovalNotice(null);
+          }}
+          onSelectToken={openPicker("from")}
+          tracked={isTracked(from)}
+        />
+        <FlipButton onPress={handleFlip} />
+        <TradeSide
+          label="You receive"
+          token={to}
+          amount={quote ? formatPanelAmount(quote.amountOut) : ""}
+          onSelectToken={openPicker("to")}
+          tracked={isTracked(to)}
+        />
       </View>
-    </KeyboardAvoidingView>
+
+      {notices.map((notice) => notice && <Banner key={notice.text} tone={notice.tone}>{notice.text}</Banner>)}
+
+      {quote && (
+        <Card>
+          <Fact label="Rate" value={`1 ${tokenSymbol(from)} ≈ ${formatTradeNumber(Number(quote.amountOut) / Number(quote.amountIn))} ${tokenSymbol(to)}`} />
+          <Fact label="You receive at least" value={`${formatTradeNumber(minReceived(quote, slippageBps))} ${tokenSymbol(to)}`} />
+          <Fact label="Price impact" value={formatPriceImpact(priceImpact)} tone={impactTone(priceImpact)} />
+          <Fact label="DEX fee" value={formatBps(quote.feeBps)} />
+          <Fact label="Route" value={routeText(snapshot, quote)} />
+        </Card>
+      )}
+
+      <Disclosure title={`Limits: ${formatBps(slippageBps)} slippage, ${deadlineMinutes} min`}>
+        <Choices
+          label="Slippage"
+          options={SLIPPAGE_OPTIONS}
+          value={slippageBps}
+          format={formatBps}
+          onChange={(next) => {
+            setSlippageBps(next);
+            setReviewedSwap(null);
+          }}
+        />
+        <Choices
+          label="Deadline"
+          options={DEADLINE_OPTIONS}
+          value={deadlineMinutes}
+          format={(minutes) => `${minutes} min`}
+          onChange={(next) => {
+            setDeadlineMinutes(next);
+            setReviewedSwap(null);
+          }}
+        />
+        <Button title="Reload markets" icon="refresh-cw" variant="ghost" onPress={() => { lightTap(); void refreshSnapshot(true); }} />
+      </Disclosure>
+
+      <Sheet visible={pickerKind !== null} title={pickerKind === "from" ? "You pay with" : "You receive"} onClose={() => setPickerKind(null)}>
+        <Group>
+          {choices.map((token) => (
+            <Row
+              key={token.contract}
+              title={tokenSymbol(token)}
+              note={assetSubline(token)}
+              value={formatTradeNumber(token.balance)}
+              lead={<DexTokenAvatar token={token} tracked={isTracked(token)} />}
+              selected={token.contract === chosen}
+              onPress={() => selectToken(token)}
+            />
+          ))}
+        </Group>
+      </Sheet>
+    </Screen>
   );
 }
 
-function TradePanel({
-  label,
-  token,
-  amount,
-  editable = false,
-  balanceAction,
-  onAmountChange,
-  onSelectToken,
-}: {
+const HIGH_IMPACT = 5;
+const NOTABLE_IMPACT = 1.5;
+
+function impactTone(impact: number): "danger" | "warning" | undefined {
+  if (impact >= HIGH_IMPACT) return "danger";
+  return impact >= NOTABLE_IMPACT ? "warning" : undefined;
+}
+
+function routeText(snapshot: WalletDexSnapshot | null, quote: DexQuote): string {
+  return routeContracts(quote)
+    .map((contract) => tokenSymbol(tokenByContract(snapshot, contract)) || contract.slice(0, 6))
+    .join(" → ");
+}
+
+function DexTokenAvatar({ token, tracked, size = 34 }: { token: WalletDexTokenInfo; tracked: boolean; size?: number }) {
+  return (
+    <TokenAvatar contract={token.contract} symbol={tokenSymbol(token)} icon={token.logoUrl ?? token.logoSvg ?? undefined} tracked={tracked} size={size} />
+  );
+}
+
+function TokenPair({ from, to }: { from: WalletDexTokenInfo | null; to: WalletDexTokenInfo | null }) {
+  const colors = useColors();
+  return (
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+      {from && <DexTokenAvatar token={from} tracked={false} size={44} />}
+      <Feather name="arrow-right" size={18} color={colors.muted} />
+      {to && <DexTokenAvatar token={to} tracked={false} size={44} />}
+    </View>
+  );
+}
+
+function FlipButton({ onPress }: { onPress: () => void }) {
+  const colors = useColors();
+  const styles = useStyles();
+  const press = usePressScale(0.88);
+  return (
+    <View style={styles.flipLine}>
+      <Animated.View style={press.style}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Swap the two sides"
+          onPress={onPress}
+          onPressIn={press.onPressIn}
+          onPressOut={press.onPressOut}
+          style={styles.flip}
+        >
+          <Feather name="repeat" size={17} color={colors.ink} style={{ transform: [{ rotate: "90deg" }] }} />
+        </Pressable>
+      </Animated.View>
+    </View>
+  );
+}
+
+interface TradeSideProps {
   label: string;
   token: WalletDexTokenInfo | null;
+  tracked: boolean;
   amount: string;
-  editable?: boolean;
-  balanceAction?: () => void;
+  /** Without it the amount is the quote's, not the user's. */
   onAmountChange?: (value: string) => void;
+  onMax?: () => void;
   onSelectToken: () => void;
-}) {
-  const symbol = tokenSymbol(token);
+}
+
+function TradeSide({ label, token, tracked, amount, onAmountChange, onMax, onSelectToken }: TradeSideProps) {
+  const colors = useColors();
+  const styles = useStyles();
+  const scheme = useScheme();
+  const symbol = tokenSymbol(token) || "Token";
   return (
-    <View style={styles.tradePanel}>
-      <View style={styles.tradePanelTop}>
-        <Text style={styles.panelLabel}>{label}</Text>
-        {token && (
-          <View style={styles.balanceRow}>
-            <Text style={styles.panelBalance}>Balance: {formatTradeNumber(token.balance)}</Text>
-            {balanceAction && (
-              <TouchableOpacity onPress={balanceAction}>
-                <Text style={styles.maxText}>MAX</Text>
-              </TouchableOpacity>
-            )}
-          </View>
-        )}
+    <View style={[styles.side, onAmountChange && styles.sideEditable]}>
+      <View style={styles.sideHead}>
+        <Txt kind="label" tone="muted">{label}</Txt>
+        {token && <Txt kind="note" tone="muted" numberOfLines={1}>{`${formatTradeNumber(token.balance)} available`}</Txt>}
       </View>
-      <View style={styles.tradePanelBody}>
+      <View style={styles.sideBody}>
         <TextInput
+          accessibilityLabel={label}
           value={amount}
           onChangeText={onAmountChange}
-          editable={editable}
+          editable={onAmountChange !== undefined}
           placeholder="0.00"
           placeholderTextColor={colors.muted}
+          selectionColor={colors.seal}
+          keyboardAppearance={scheme}
           keyboardType="decimal-pad"
-          style={styles.amountInput}
+          style={styles.sideAmount}
         />
-        <TouchableOpacity style={styles.tokenSelector} onPress={onSelectToken}>
-          <View style={styles.tokenSelectorLabel}>
-            <Text style={styles.tokenSelectorText} numberOfLines={1}>{symbol || "Token"}</Text>
-            {token && <Text style={styles.tokenSelectorContract} numberOfLines={1}>{token.contract}</Text>}
-          </View>
+        {onMax && <Button title="Max" variant="secondary" small onPress={onMax} />}
+        <Pressable accessibilityRole="button" accessibilityLabel={`${label}: ${symbol}. Change`} onPress={onSelectToken} style={styles.token}>
+          {token && <DexTokenAvatar token={token} tracked={tracked} size={26} />}
+          <Txt kind="title" numberOfLines={1} style={{ maxWidth: 90 }}>{symbol}</Txt>
           <Feather name="chevron-down" size={15} color={colors.muted} />
-        </TouchableOpacity>
+        </Pressable>
       </View>
+      {token && <Txt kind="mono" tone="muted" numberOfLines={1} style={{ fontSize: 11.5 }}>{token.contract}</Txt>}
     </View>
   );
 }
 
-function OptionGroup({
-  label,
-  options,
-  value,
-  format,
-  onChange,
-}: {
-  label: string;
-  options: number[];
-  value: number;
-  format: (value: number) => string;
-  onChange: (value: number) => void;
-}) {
-  return (
-    <View style={styles.optionGroup}>
-      <Text style={styles.optionLabel}>{label}</Text>
-      <View style={styles.optionRow}>
-        {options.map((option) => (
-          <TouchableOpacity
-            key={option}
-            style={[styles.optionChip, option === value && styles.optionChipActive]}
-            onPress={() => onChange(option)}
-          >
-            <Text style={[styles.optionText, option === value && styles.optionTextActive]}>
-              {format(option)}
-            </Text>
-          </TouchableOpacity>
-        ))}
-      </View>
-    </View>
-  );
-}
-
-function InlineBanner({ tone, text }: { tone: "info" | "success" | "warning" | "danger"; text: string }) {
-  return (
-    <View style={[
-      styles.inlineBanner,
-      tone === "success" && styles.successBanner,
-      tone === "warning" && styles.warningBanner,
-      tone === "danger" && styles.errorBanner,
-    ]}>
-      <Text style={[
-        styles.inlineBannerText,
-        tone === "success" && styles.successText,
-        tone === "warning" && styles.warningText,
-        tone === "danger" && styles.errorText,
-      ]}>
-        {text}
-      </Text>
-    </View>
-  );
-}
-
-function Row({
-  label,
-  value,
-  mono,
-  tone,
-}: {
-  label: string;
-  value: string;
-  mono?: boolean;
-  tone?: "warning" | "danger";
-}) {
-  return (
-    <View style={styles.detailRow}>
-      <Text style={styles.detailLabel}>{label}</Text>
-      <Text
-        style={[
-          styles.detailValue,
-          mono && styles.mono,
-          tone === "warning" && styles.warningText,
-          tone === "danger" && styles.errorText,
-        ]}
-        numberOfLines={2}
-      >
-        {value}
-      </Text>
-    </View>
-  );
-}
-
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: colors.bg0 },
-  centered: { alignItems: "center", justifyContent: "center" },
-  scroll: { padding: 16, gap: 16, paddingBottom: 132 },
-  stickyBottom: { position: "absolute", bottom: 0, left: 0, right: 0, padding: 16, paddingBottom: 24, backgroundColor: colors.bg0, borderTopWidth: 1, borderTopColor: colors.line, gap: 8 },
-  busyText: { color: colors.muted, marginTop: 16, fontSize: 14 },
-  inlineLoading: { flexDirection: "row", alignItems: "center", gap: 8, padding: 8 },
-  loadingText: { fontSize: 13, color: colors.muted },
-  tradePanel: { padding: 12, borderRadius: 14, backgroundColor: colors.bg2, gap: 8 },
-  tradePanelTop: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 },
-  panelLabel: { fontSize: 12, color: colors.muted, fontWeight: "500" },
-  balanceRow: { flexDirection: "row", alignItems: "center", gap: 8, flexShrink: 1 },
-  panelBalance: { fontSize: 12, color: colors.muted },
-  maxText: { fontSize: 10, fontWeight: "700", color: colors.accent, letterSpacing: 0.5 },
-  tradePanelBody: { flexDirection: "row", alignItems: "center", gap: 12 },
-  amountInput: { flex: 1, height: 52, color: colors.fg, fontSize: 26, fontWeight: "600", padding: 0 },
-  tokenSelector: { height: 52, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 7, width: 132, paddingHorizontal: 12, borderRadius: 12, backgroundColor: colors.bg1 },
-  tokenSelectorLabel: { maxWidth: 86 },
-  tokenSelectorText: { color: colors.fg, fontSize: 26, fontWeight: "600" },
-  tokenSelectorContract: { color: colors.muted, fontSize: 10, fontFamily: "monospace" },
-  flipButton: { alignSelf: "center", width: 42, height: 42, borderRadius: 21, backgroundColor: colors.bg2, borderWidth: 1, borderColor: colors.line, alignItems: "center", justifyContent: "center", marginVertical: -2 },
-  settingsGrid: { gap: 12 },
-  optionGroup: { gap: 7 },
-  optionLabel: { color: colors.muted, fontSize: 12, fontWeight: "500" },
-  optionRow: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  optionChip: { paddingVertical: 7, paddingHorizontal: 10, borderRadius: 999, backgroundColor: colors.bg2, borderWidth: 1, borderColor: colors.line },
-  optionChipActive: { backgroundColor: colors.accentSoft, borderColor: colors.accentDim },
-  optionText: { color: colors.muted, fontSize: 12, fontWeight: "600" },
-  optionTextActive: { color: colors.accent },
-  quoteBox: { padding: 12, borderRadius: 14, backgroundColor: colors.bg2, gap: 4 },
-  detailRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", paddingVertical: 6, gap: 12 },
-  detailLabel: { fontSize: 13, color: colors.muted, flexShrink: 1 },
-  detailValue: { fontSize: 13, color: colors.fg, fontWeight: "600", maxWidth: "62%", textAlign: "right" },
-  mono: { fontFamily: "monospace" },
-  sectionLabelWrap: { paddingTop: 8 },
-  sectionLabel: { color: colors.muted, fontSize: 12, fontWeight: "700", textTransform: "uppercase" },
-  routeWrap: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6, paddingVertical: 4 },
-  routeToken: { color: colors.fg, fontSize: 13, fontWeight: "600", backgroundColor: colors.bg2, borderRadius: 999, paddingVertical: 5, paddingHorizontal: 9 },
-  routeWrapCompact: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "flex-end", gap: 4, maxWidth: "62%" },
-  routeTokenCompact: { color: colors.fg, fontSize: 12, fontWeight: "600" },
-  inlineBanner: { backgroundColor: colors.accentSoft, padding: 10, borderRadius: 12, borderWidth: 1, borderColor: colors.accentDim, marginTop: 6 },
-  inlineBannerText: { fontSize: 12, color: colors.fg },
-  successBanner: { backgroundColor: colors.successSoft, borderColor: "rgba(34, 197, 94, 0.28)" },
-  successText: { fontSize: 12, color: colors.success },
-  warningBanner: { backgroundColor: colors.warningSoft, padding: 10, borderRadius: 12, borderWidth: 1, borderColor: "rgba(250, 173, 20, 0.28)" },
-  warningText: { fontSize: 12, color: colors.warning },
-  errorBanner: { backgroundColor: colors.dangerSoft, padding: 12, borderRadius: 12, borderWidth: 1, borderColor: "rgba(255, 77, 79, 0.32)" },
-  errorText: { fontSize: 12, color: colors.danger },
-  modalOverlay: { flex: 1, backgroundColor: "rgba(0,0,0,0.6)", justifyContent: "flex-end" },
-  modalContent: { backgroundColor: colors.bg1, borderTopLeftRadius: 20, borderTopRightRadius: 20, maxHeight: "58%", padding: 16 },
-  modalHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 12 },
-  modalTitle: { fontSize: 16, fontWeight: "700", color: colors.fg },
-  tokenPickerItem: { flexDirection: "row", alignItems: "center", gap: 12, padding: 14, borderBottomWidth: 1, borderBottomColor: colors.line },
-  tokenPickerActive: { backgroundColor: colors.accentSoft },
-  tokenPickerSym: { fontSize: 14, fontWeight: "600", color: colors.fg },
-  tokenPickerName: { fontSize: 11, color: colors.muted },
-  tokenPickerBalance: { fontSize: 12, color: colors.muted, fontWeight: "600" },
-});
+const useStyles = themed((colors) => ({
+  sides: { gap: 8 },
+  side: { gap: 6, padding: 15, borderRadius: RADIUS + 2, borderCurve: "continuous", borderWidth: 1, borderColor: "transparent", backgroundColor: colors.sunken },
+  sideEditable: { borderColor: colors.line2, backgroundColor: colors.raised },
+  sideHead: { flexDirection: "row", justifyContent: "space-between", gap: 12 },
+  sideBody: { flexDirection: "row", alignItems: "center", gap: 8 },
+  sideAmount: { flex: 1, minWidth: 0, paddingVertical: 6, color: colors.ink, fontFamily: fonts.display, fontSize: 27, letterSpacing: -1 },
+  token: { flexDirection: "row", alignItems: "center", gap: 7, minHeight: 40, paddingLeft: 7, paddingRight: 11, borderRadius: 999, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.bg },
+  flipLine: { zIndex: 1, alignItems: "center", marginVertical: -22 },
+  flip: { width: 42, height: 42, borderRadius: 21, borderWidth: 1, borderColor: colors.line2, alignItems: "center", justifyContent: "center", backgroundColor: colors.bg }
+}));

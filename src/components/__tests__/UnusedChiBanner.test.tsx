@@ -4,7 +4,7 @@ import { describe, expect, it, jest } from "@jest/globals";
 
 import { StyleSheet } from "react-native";
 
-import { colors } from "../../theme/colors";
+import { palettes } from "../../theme/palette";
 import { UnusedChiBanner } from "../UnusedChiBanner";
 
 const tone = (screen: Awaited<ReturnType<typeof render>>) =>
@@ -20,7 +20,7 @@ describe("UnusedChiBanner", () => {
     );
 
     expect(screen.getByText(/leaves 200 chi unused/)).toBeTruthy();
-    expect(tone(screen)).toBe(colors.warningSoft);
+    expect(tone(screen)).toBe(palettes.light.warningSoft);
     expect(screen.getByRole("alert").props.children).toMatch(/^This chi limit leaves 200 chi unused/);
     await fireEvent.press(screen.getByText("Use estimate (402 chi)"));
     expect(onUseEstimate).toHaveBeenCalledTimes(1);
@@ -29,7 +29,7 @@ describe("UnusedChiBanner", () => {
   it("escalates once the extra at least doubles the fee and offers no switch without a handler", async () => {
     const screen = await render(<UnusedChiBanner supplied={50_000} estimate={{ estimated: 312, supply: 314 }} chiRate={20} />);
 
-    expect(tone(screen)).toBe(colors.dangerSoft);
+    expect(tone(screen)).toBe(palettes.light.dangerSoft);
     expect(screen.queryByText(/Use estimate/)).toBeNull();
   });
 

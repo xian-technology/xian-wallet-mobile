@@ -28,7 +28,6 @@ export interface TxClassification {
     | "star"
     | "shield"
     | "zap";
-  accent: "success" | "danger" | "info" | "warning" | "accent" | "neutral";
 }
 
 const DEX_CONTRACT = "con_dex";
@@ -59,42 +58,42 @@ export function classifyTx(tx: TxHistoryRecord): TxClassification {
 
   if (contract === "con_native_shielded_pool") {
     const label = fn === "deposit" ? "Private XIAN deposit" : fn === "pay" ? "Private XIAN payment" : fn === "withdraw" ? "Private XIAN withdrawal" : null;
-    if (label) return { category: "private_xian", label, icon: "shield", accent: "accent" };
+    if (label) return { category: "private_xian", label, icon: "shield" };
   }
   if (contract === "currency" && fn === "approve" && kwargs.to === "con_native_shielded_pool")
-    return { category: "approve", label: "Private XIAN deposit allowance", icon: "shield", accent: "warning" };
+    return { category: "approve", label: "Private XIAN deposit allowance", icon: "shield" };
 
   if (contract === TOKEN_FACTORY_CONTRACT && fn === "create_token") {
-    return { category: "create_token", label: "Create token", icon: "star", accent: "accent" };
+    return { category: "create_token", label: "Create token", icon: "star" };
   }
 
   if (contract === DEX_CONTRACT) {
     if (fn === "addLiquidity") {
-      return { category: "add_liquidity", label: "Add liquidity", icon: "plus-square", accent: "info" };
+      return { category: "add_liquidity", label: "Add liquidity", icon: "plus-square" };
     }
     if (fn === "removeLiquidity") {
-      return { category: "remove_liquidity", label: "Remove liquidity", icon: "minus-square", accent: "warning" };
+      return { category: "remove_liquidity", label: "Remove liquidity", icon: "minus-square" };
     }
     if (fn.startsWith("swap")) {
       const src = typeof kwargs.src === "string" ? (kwargs.src as string) : null;
       const path = Array.isArray(kwargs.path) ? (kwargs.path as unknown[]) : null;
       const last = path && path.length > 0 ? path[path.length - 1] : null;
       if (src === "currency") {
-        return { category: "buy", label: "Buy", icon: "trending-up", accent: "success" };
+        return { category: "buy", label: "Buy", icon: "trending-up" };
       }
       if (typeof last === "string" && last === "currency") {
-        return { category: "sell", label: "Sell", icon: "trending-down", accent: "danger" };
+        return { category: "sell", label: "Sell", icon: "trending-down" };
       }
-      return { category: "swap", label: "Swap", icon: "repeat", accent: "info" };
+      return { category: "swap", label: "Swap", icon: "repeat" };
     }
   }
 
   if (fn === "transfer" || fn === "transfer_from") {
-    return { category: "send", label: fn === "transfer_from" ? "Transfer from" : "Send", icon: "arrow-up-right", accent: "danger" };
+    return { category: "send", label: fn === "transfer_from" ? "Transfer from" : "Send", icon: "arrow-up-right" };
   }
   if (fn === "approve") {
-    return { category: "approve", label: "Approve", icon: "shield", accent: "warning" };
+    return { category: "approve", label: "Approve", icon: "shield" };
   }
 
-  return { category: "contract", label: "Contract call", icon: "zap", accent: "neutral" };
+  return { category: "contract", label: "Contract call", icon: "zap" };
 }

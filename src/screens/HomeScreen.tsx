@@ -1,439 +1,193 @@
-import React, { useState, useCallback, useEffect } from "react";
-import {
-  View,
-  Text,
-  StyleSheet,
-  ScrollView,
-  TouchableOpacity,
-  RefreshControl,
-  Linking,
-  TextInput,
-} from "react-native";
+import React, { useState } from "react";
+import { Pressable, RefreshControl, View } from "react-native";
 import { Feather } from "@expo/vector-icons";
-import { colors } from "../theme/colors";
-import { useWallet } from "../lib/wallet-context";
-import {
-  loadDexAvailability,
-  loadWalletState,
-  saveDexAvailability,
-  updateWalletState,
-} from "../lib/storage";
+import { AddressChip } from "../components/Address";
+import { Amount } from "../components/Amount";
+import { Empty } from "../components/Banner";
+import { TextButton, type FeatherName } from "../components/Button";
+import { Enter } from "../components/motion";
+import { Group, Row, RowIcon } from "../components/Row";
+import { Screen } from "../components/Screen";
+import { Watermark } from "../components/Seal";
 import { SwipeableRow } from "../components/SwipeableRow";
-import { DraggableList } from "../components/DraggableList";
 import { TokenAvatar } from "../components/TokenAvatar";
-import { AppDialog } from "../components/AppDialog";
-import { lightTap, mediumTap } from "../lib/haptics";
+import { Txt } from "../components/Txt";
 import {
-  hiddenAssetCount,
   assetSubline,
-  isAssetHiddenOnActiveNetwork,
-  isAssetUnavailableOnActiveNetwork,
-  isMissingContractError,
-  sortAssets,
+  assetSymbol,
+  hiddenAssetCount,
   unavailableAssetCount,
-  unavailableAssetLabel,
   updateAssetNetworkState,
-  visibleAssetsForActiveNetwork,
+  visibleAssetsForActiveNetwork
 } from "../lib/assets";
-import { DEX_ROUTER, dexNetworkKey, loadDexSnapshot } from "../lib/dex";
+import { formatBalance } from "../lib/format";
+import { lightTap, mediumTap } from "../lib/haptics";
+import { updateWalletState } from "../lib/storage";
+import { useDexAvailability } from "../lib/use-dex-availability";
+import { useWallet } from "../lib/wallet-context";
 import type { HomeTabScreenProps } from "../navigation/types";
+import { GUTTER, RADIUS, themed, useColors } from "../theme";
 
-function truncAddr(addr: string): string {
-  return addr.length <= 16 ? addr : `${addr.slice(0, 8)}...${addr.slice(-6)}`;
+const NATIVE = "currency";
+const NATIVE_DECIMALS = 8;
+
+interface ActionTileProps {
+  icon: FeatherName;
+  label: string;
+  showLabel: boolean;
+  onPress: () => void;
+  /** Why the action cannot be taken now. */
+  blocked?: string;
 }
 
-function assetHue(contract: string): string {
-  let h = 0;
-  for (let i = 0; i < contract.length; i++) h = contract.charCodeAt(i) + ((h << 5) - h);
-  return `hsl(${((h % 360) + 360) % 360}, 45%, 35%)`;
-}
-
-function truncateToDecimals(n: number, d: number): number {
-  if (d === 0) return Math.floor(n);
-  const factor = 10 ** d;
-  return Math.floor(n * factor) / factor;
-}
-
-function fmtBal(raw: string | null, decimals?: number): string {
-  if (raw == null) return "-";
-  const n = Number(raw);
-  if (Number.isNaN(n)) return "0";
-  const d = decimals ?? 8;
-  const truncated = truncateToDecimals(n, d);
-  if (d === 0) return truncated.toLocaleString();
-  return truncated.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: d });
+function ActionTile({ icon, label, showLabel, onPress, blocked }: ActionTileProps) {
+  const colors = useColors();
+  const styles = useStyles();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityHint={blocked}
+      accessibilityState={{ disabled: blocked !== undefined }}
+      disabled={blocked !== undefined}
+      onPress={() => {
+        lightTap();
+        onPress();
+      }}
+      style={({ pressed }) => [styles.action, pressed && styles.pressed, blocked !== undefined && styles.blocked]}
+    >
+      <Feather name={icon} size={20} color={colors.ink} />
+      {showLabel && <Txt kind="label" numberOfLines={1}>{label}</Txt>}
+    </Pressable>
+  );
 }
 
 export function HomeScreen({ navigation }: HomeTabScreenProps<"Home">) {
-  const { state, refreshBalances, showToast, refresh, prefs, rpc } = useWallet();
+  const { state, prefs, refresh, refreshBalances, showToast } = useWallet();
+  const colors = useColors();
+  const styles = useStyles();
+  const dex = useDexAvailability();
   const [refreshing, setRefreshing] = useState(false);
-  const [managing, setManaging] = useState(false);
-  const [addTokenValue, setAddTokenValue] = useState("");
-  const [pendingUnavailableTokenContract, setPendingUnavailableTokenContract] = useState<string | null>(null);
-  const [dexStatus, setDexStatus] = useState<"unknown" | "checking" | "available" | "unavailable">("unknown");
-  const [dexStatusKey, setDexStatusKey] = useState("");
-  const [dexError, setDexError] = useState<string | null>(null);
 
-  const address = state.publicKey ?? "";
-  const activeAcct = state.accounts.find((a) => a.index === state.activeAccountIndex);
-  const sorted = sortAssets(state.watchedAssets);
-  const visible = visibleAssetsForActiveNetwork(state);
-  const hiddenN = hiddenAssetCount(state);
-  const unavailableN = unavailableAssetCount(state);
-  const secondaryCount = [
-    hiddenN > 0 ? `${hiddenN} hidden` : "",
-    unavailableN > 0 ? `${unavailableN} unavailable` : "",
-  ].filter(Boolean).join(" · ");
+  const assets = visibleAssetsForActiveNetwork(state);
+  const native = state.watchedAssets.find((asset) => asset.contract === NATIVE);
+  const balance = state.assetBalances[NATIVE];
+  const hidden = hiddenAssetCount(state);
+  const missing = unavailableAssetCount(state);
+  const leftOut = [hidden > 0 && `${hidden} hidden`, missing > 0 && `${missing} not on this network`].filter(Boolean).join(", ");
 
-  const checkDexAvailability = useCallback(async (force = false) => {
-    if (!state.publicKey) return;
-    const networkKey = dexNetworkKey(state);
-    setDexStatusKey(networkKey);
-    setDexError(null);
-
-    if (!force) {
-      const cached = await loadDexAvailability(networkKey).catch(() => null);
-      if (cached?.contract === DEX_ROUTER) {
-        setDexStatus("available");
-        return;
-      }
-    }
-
-    setDexStatus("checking");
-    const snapshot = await loadDexSnapshot(state, rpc).catch((error) => ({
-      available: false,
-      reason: error instanceof Error ? error.message : "Couldn't check DEX availability.",
-    }));
-    if (dexNetworkKey(state) !== networkKey) {
-      return;
-    }
-    if (snapshot.available) {
-      await saveDexAvailability({
-        networkKey,
-        contract: DEX_ROUTER,
-        checkedAt: new Date().toISOString(),
-      });
-      setDexStatus("available");
-      setDexError(null);
-    } else {
-      setDexStatus("unavailable");
-      setDexError(snapshot.reason ?? "DEX is not deployed on this network.");
-    }
-  }, [rpc, state.activeNetworkId, state.publicKey, state.rpcUrl, state.watchedAssets]);
-
-  useEffect(() => {
-    const networkKey = dexNetworkKey(state);
-    if (dexStatusKey !== networkKey) {
-      setDexStatus("unknown");
-      setDexStatusKey(networkKey);
-      setDexError(null);
-    }
-    void checkDexAvailability(false);
-  }, [checkDexAvailability, dexStatusKey, state]);
-
-  const doRefresh = useCallback(async () => {
+  const reload = async () => {
     setRefreshing(true);
-    await refresh();
-    await refreshBalances();
-    await checkDexAvailability(true);
-    setRefreshing(false);
-  }, [checkDexAvailability, refresh, refreshBalances]);
-
-  const reorderAsset = async (fromIndex: number, toIndex: number) => {
-    await updateWalletState((ws) => {
-      const s = sortAssets(ws.watchedAssets);
-      const [moved] = s.splice(fromIndex, 1);
-      if (moved) s.splice(toIndex, 0, moved);
-      return { ...ws, watchedAssets: s.map((a, order) => ({ ...a, order })) };
-    });
-    await refresh();
-  };
-
-  const toggleHide = async (contract: string) => {
-    lightTap();
-    const a = state.watchedAssets.find((x) => x.contract === contract);
-    if (!a || isAssetUnavailableOnActiveNetwork(state, a)) return;
-    const hidden = !isAssetHiddenOnActiveNetwork(state, a);
-    await updateWalletState((ws) => updateAssetNetworkState(ws, contract, { hidden }));
-    await refresh();
-  };
-
-  const addToken = async (
-    rawContract: string,
-    options: { confirmedInactive?: boolean } = {}
-  ) => {
-    const contractName = rawContract.trim();
-    if (!contractName) return;
-    const ws = await loadWalletState();
-    if (!ws) return;
-    if (ws.watchedAssets.some((a) => a.contract === contractName)) {
-      showToast("Already tracked.", "warning");
-      return;
-    }
-    let meta: Awaited<ReturnType<typeof rpc.getTokenMetadata>> | null = null;
     try {
-      meta = await rpc.getTokenMetadata(contractName);
-    } catch (e) {
-      if (isMissingContractError(e) && !options.confirmedInactive) {
-        setPendingUnavailableTokenContract(contractName);
-        return;
-      }
-      if (!isMissingContractError(e)) {
-        showToast(
-          e instanceof Error
-            ? `Couldn't load ${contractName}: ${e.message}`
-            : `Couldn't load token metadata for ${contractName}.`,
-          "danger"
-        );
-        return;
-      }
+      await refresh();
+      await Promise.all([refreshBalances(), dex.recheck()]);
+    } finally {
+      setRefreshing(false);
     }
-    if (!meta?.name && !meta?.symbol && !options.confirmedInactive) {
-      showToast(`No token found at ${contractName}.`, "danger");
-      return;
-    }
-    await updateWalletState((current) => updateAssetNetworkState(
-      {
-        ...current,
-        watchedAssets: [
-          ...current.watchedAssets.filter((a) => a.contract !== contractName),
-          {
-            contract: contractName,
-            name: meta?.name ?? undefined,
-            symbol: meta?.symbol ?? undefined,
-            icon: meta?.logoUrl ?? meta?.logoSvg ?? undefined,
-          },
-        ],
-      },
-      contractName,
-      {
-        status: meta ? "available" : "not_found",
-        lastCheckedAt: new Date().toISOString(),
-        error: meta ? undefined : "Token contract not found on this network",
-      }
-    ));
-    setPendingUnavailableTokenContract(null);
-    setAddTokenValue("");
-    showToast(
-      meta?.symbol
-        ? `Added ${meta.symbol}.`
-        : options.confirmedInactive
-          ? `Added ${contractName} as inactive.`
-          : `Added ${contractName}.`,
-      "success"
-    );
-    await refresh();
-    await refreshBalances();
   };
 
-  const tradeEnabled = dexStatus === "available";
-  const tradeChecking = dexStatus === "checking" || dexStatus === "unknown";
-  const tradeDisabledTitle = tradeChecking
-    ? "Checking DEX availability"
-    : dexError ?? "DEX is not deployed on this network.";
+  const hide = async (contract: string) => {
+    mediumTap();
+    await updateWalletState((wallet) => updateAssetNetworkState(wallet, contract, { hidden: true }));
+    await refresh();
+    showToast("Hidden. Manage assets brings it back.", "info");
+  };
 
-  const quickActions = (
+  const showLabel = !prefs.hideQuickActionLabels;
+  const actions = (
     <View style={styles.actions}>
-      <TouchableOpacity style={styles.actionBtn} accessibilityRole="button" accessibilityLabel="Private XIAN" onPress={() => { lightTap(); navigation.navigate("PrivatePayments", { section: "manage" }); }}>
-        <View style={styles.actionCircle}><Feather name="shield" size={22} color={colors.accent} /></View>
-        {!prefs.hideQuickActionLabels && <Text style={styles.actionLabel}>Private XIAN</Text>}
-      </TouchableOpacity>
-      <TouchableOpacity style={styles.actionBtn} accessibilityRole="button" accessibilityLabel="Send" onPress={() => { lightTap(); navigation.navigate("Send"); }}>
-        <View style={styles.actionCircle}><Feather name="arrow-up" size={22} color={colors.accent} /></View>
-        {!prefs.hideQuickActionLabels && <Text style={styles.actionLabel}>Send</Text>}
-      </TouchableOpacity>
-      <TouchableOpacity style={styles.actionBtn} accessibilityRole="button" accessibilityLabel="Receive" onPress={() => { lightTap(); navigation.navigate("Receive"); }}>
-        <View style={styles.actionCircle}><Feather name="arrow-down" size={22} color={colors.accent} /></View>
-        {!prefs.hideQuickActionLabels && <Text style={styles.actionLabel}>Receive</Text>}
-      </TouchableOpacity>
-      <TouchableOpacity
-        style={[styles.actionBtn, !tradeEnabled && styles.disabled]}
-        disabled={!tradeEnabled}
-        onPress={() => { lightTap(); navigation.navigate("Trade"); }}
-        accessibilityHint={tradeEnabled ? "Open token swap" : tradeDisabledTitle}
-      >
-        <View style={[styles.actionCircle, !tradeEnabled && styles.circleDisabled]}><Feather name="repeat" size={20} color={tradeEnabled ? colors.accent : colors.muted} /></View>
-        {!prefs.hideQuickActionLabels && <Text style={tradeEnabled ? styles.actionLabel : styles.labelDisabled}>{tradeChecking ? "Checking" : "Swap"}</Text>}
-      </TouchableOpacity>
+      <ActionTile icon="arrow-up" label="Send" showLabel={showLabel} onPress={() => navigation.navigate("Send")} />
+      <ActionTile icon="arrow-down" label="Receive" showLabel={showLabel} onPress={() => navigation.navigate("Receive")} />
+      <ActionTile
+        icon="repeat"
+        label="Swap"
+        showLabel={showLabel}
+        blocked={dex.status === "available" ? undefined : dex.status === "checking" ? "Checking for a DEX" : dex.reason ?? "There is no DEX on this network yet"}
+        onPress={() => navigation.navigate("Trade")}
+      />
+      <ActionTile icon="shield" label="Private" showLabel={showLabel} onPress={() => navigation.navigate("PrivatePayments", { section: "manage" })} />
     </View>
   );
+  const actionsAtBottom = prefs.quickActionsPosition === "bottom";
 
   return (
-    <View style={styles.container}>
-      <AppDialog
-        visible={pendingUnavailableTokenContract != null}
-        title="Token unavailable"
-        message={`This token contract was not found on ${state.activeNetworkName ?? "the current network"}. Add it as an inactive token anyway?`}
-        onRequestClose={() => setPendingUnavailableTokenContract(null)}
-        actions={[
-          {
-            title: "Cancel",
-            variant: "secondary",
-            onPress: () => setPendingUnavailableTokenContract(null),
-          },
-          {
-            title: "Add Inactive",
-            onPress: () => {
-              const contract = pendingUnavailableTokenContract;
-              if (contract) void addToken(contract, { confirmedInactive: true });
-            },
-          },
-        ]}
-      >
-        <Text style={styles.unavailableTokenContract} numberOfLines={3}>
-          {pendingUnavailableTokenContract}
-        </Text>
-      </AppDialog>
-      <ScrollView
-        contentContainerStyle={[styles.scroll, prefs.quickActionsPosition === "bottom" && { paddingBottom: 80 }]}
-        scrollEnabled={!managing}
-        refreshControl={managing ? undefined : <RefreshControl refreshing={refreshing} onRefresh={doRefresh} tintColor={colors.accent} colors={[colors.accent]} progressBackgroundColor={colors.bg2} />}
-      >
-        {activeAcct && <Text style={styles.acctLabel}>{activeAcct.name}</Text>}
-        <TouchableOpacity style={styles.addrPill} onPress={() => { lightTap(); navigation.navigate("Receive"); }}>
-          <Text style={styles.addrText}>{truncAddr(address)}</Text>
-        </TouchableOpacity>
+    <Screen
+      footer={actionsAtBottom ? actions : undefined}
+      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={reload} tintColor={colors.muted} colors={[colors.ink]} progressBackgroundColor={colors.raised} />}
+    >
+      <View style={styles.hero}>
+        <Watermark size={250} style={styles.watermark} />
+        <Enter key={`${state.publicKey}:${balance}`} style={styles.balance}>
+          <Amount kind="hero" value={state.balancesLoading && balance == null ? "…" : formatBalance(balance, native?.decimals ?? NATIVE_DECIMALS)} unit="XIAN" />
+        </Enter>
+        <AddressChip address={state.publicKey ?? ""} onPress={() => navigation.navigate("Receive")} />
+      </View>
 
-        {prefs.quickActionsPosition === "top" && quickActions}
+      {!actionsAtBottom && actions}
 
-        <View style={styles.sectionHd}>
-          <Text style={styles.sectionLabel}>Assets</Text>
-          <Text style={styles.badge}>
-            {managing ? state.watchedAssets.length : visible.length}
-            {!managing && secondaryCount ? ` · ${secondaryCount}` : ""}
-          </Text>
-        </View>
-
-        {managing ? (
-          <View>
-          <DraggableList
-            items={sorted.map((asset) => ({
-              key: asset.contract,
-              label: asset.symbol ?? asset.contract.slice(0, 6),
-              sublabel: assetSubline(asset),
-              icon: asset.icon,
-              iconLetter: (asset.symbol ?? asset.contract.slice(0, 6)).charAt(0).toUpperCase(),
-              iconColor: asset.contract === "currency" ? colors.accentDim : assetHue(asset.contract),
-              hidden: isAssetHiddenOnActiveNetwork(state, asset),
-              unavailable: isAssetUnavailableOnActiveNetwork(state, asset),
-              statusLabel: isAssetUnavailableOnActiveNetwork(state, asset)
-                ? unavailableAssetLabel(state)
-                : undefined,
-            }))}
-            onReorder={reorderAsset}
-            onToggleHide={toggleHide}
+      {prefs.phraseUnsaved && (
+        <Group tone="sealSoft">
+          <Row
+            title="Save your recovery phrase"
+            note="The only way back after a lost device."
+            lead={<RowIcon name="edit-3" tone="sealText" background="bg" />}
+            leads="in"
+            onPress={() => navigation.navigate("RecoveryPhrase")}
           />
-          <View style={styles.addTokenRow}>
-            <TextInput
-              style={styles.addTokenInput}
-              value={addTokenValue}
-              onChangeText={setAddTokenValue}
-              placeholder="Contract name"
-              placeholderTextColor={colors.muted}
-              autoCapitalize="none"
-              onSubmitEditing={() => addToken(addTokenValue)}
-            />
-            <TouchableOpacity
-              style={styles.addTokenBtn}
-              onPress={() => { lightTap(); void addToken(addTokenValue); }}
-            >
-              <Feather name="plus" size={16} color={colors.accent} />
-            </TouchableOpacity>
-          </View>
-          </View>
-        ) : visible.length === 0 ? (
-          <Text style={styles.emptyAssets}>
-            {state.watchedAssets.length > 0 ? "No assets available on this network." : "No assets tracked yet."}
-          </Text>
-        ) : (
-          visible.map((asset) => {
-            const sym = asset.symbol ?? asset.contract.slice(0, 6);
-            const bg = asset.contract === "currency" ? colors.accentDim : assetHue(asset.contract);
-
-            return (
-              <SwipeableRow
-                key={asset.contract}
-                onSwipeLeft={() => {
-                  lightTap();
-                  navigation.navigate("Send", { token: asset.contract });
-                }}
-                onSwipeRight={() => {
-                  mediumTap();
-                  toggleHide(asset.contract);
-                }}
-              >
-                <TouchableOpacity
-                  style={[styles.row, styles.rowBg]}
-                  onPress={() => { lightTap(); navigation.navigate("TokenDetail", { contract: asset.contract }); }}
-                  onLongPress={() => { mediumTap(); setManaging(true); }}
-                  activeOpacity={0.6}
-                >
-                  <TokenAvatar
-                    contract={asset.contract}
-                    symbol={sym}
-                    icon={asset.icon}
-                    tracked
-                    size={40}
-                    textSize={16}
-                    backgroundColor={bg}
-                  />
-                  <View style={styles.body}>
-                    <Text style={styles.sym}>{sym}</Text>
-                    <Text style={styles.name} numberOfLines={1}>{assetSubline(asset)}</Text>
-                  </View>
-                  <Text style={styles.bal}>{state.balancesLoading ? "..." : fmtBal(state.assetBalances[asset.contract] ?? null, asset.decimals)}</Text>
-                </TouchableOpacity>
-              </SwipeableRow>
-            );
-          })
-        )}
-
-        <View style={styles.footer}>
-          <TouchableOpacity style={styles.fLink} onPress={() => { lightTap(); setManaging(!managing); }}>
-            <Text style={styles.fText}>{managing ? "Done" : "Manage assets"}</Text>
-          </TouchableOpacity>
-          <TouchableOpacity style={styles.fLink} onPress={() => { if (state.dashboardUrl) Linking.openURL(state.dashboardUrl.replace(/\/+$/, "")); }}>
-            <Text style={styles.fText}>Explorer</Text>
-          </TouchableOpacity>
-        </View>
-      </ScrollView>
-      {prefs.quickActionsPosition === "bottom" && (
-        <View style={styles.stickyActions}>{quickActions}</View>
+        </Group>
       )}
-    </View>
+
+      <Group title="Assets" end={<TextButton title="Manage" onPress={() => navigation.navigate("ManageAssets")} />}>
+        {assets.length === 0 && (
+          <Empty icon="layers" title="No assets here">Every asset is hidden or missing on this network.</Empty>
+        )}
+        {assets.map((asset) => {
+          const symbol = assetSymbol(asset);
+          return (
+            <SwipeableRow
+              key={asset.contract}
+              onSwipeLeft={() => navigation.navigate("Send", { token: asset.contract })}
+              onSwipeRight={() => void hide(asset.contract)}
+            >
+              <Row
+                title={symbol}
+                note={assetSubline(asset)}
+                lead={<TokenAvatar contract={asset.contract} symbol={symbol} icon={asset.icon} tracked />}
+                end={
+                  <Amount
+                    kind="title"
+                    value={state.balancesLoading ? "…" : formatBalance(state.assetBalances[asset.contract], asset.decimals)}
+                    style={styles.rowAmount}
+                  />
+                }
+                onPress={() => navigation.navigate("TokenDetail", { contract: asset.contract })}
+              />
+            </SwipeableRow>
+          );
+        })}
+      </Group>
+      {leftOut !== "" && <Txt kind="note" tone="muted" center>{leftOut}</Txt>}
+    </Screen>
   );
 }
 
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: colors.bg0 },
-  scroll: { padding: 16, paddingTop: 8, gap: 4, paddingBottom: 16 },
-  acctLabel: { fontSize: 13, fontWeight: "600", color: colors.muted, textAlign: "center", marginBottom: 2 },
-  addrPill: { alignSelf: "center", backgroundColor: colors.bg2, paddingVertical: 8, paddingHorizontal: 16, borderRadius: 20, marginBottom: 16 },
-  addrText: { fontFamily: "monospace", fontSize: 13, color: colors.muted },
-  actions: { flexDirection: "row", justifyContent: "center", gap: 20, marginVertical: 16 },
-  actionBtn: { alignItems: "center", gap: 6, width: 56 },
-  disabled: { opacity: 0.4 },
-  actionCircle: { width: 48, height: 48, borderRadius: 24, backgroundColor: colors.accentSoft, alignItems: "center", justifyContent: "center" },
-  circleDisabled: { backgroundColor: colors.bg2 },
-  actionLabel: { fontSize: 11, fontWeight: "600", color: colors.fg },
-  labelDisabled: { fontSize: 11, fontWeight: "600", color: colors.muted },
-  sectionHd: { flexDirection: "row", justifyContent: "space-between", paddingHorizontal: 8, paddingVertical: 12 },
-  sectionLabel: { fontSize: 14, fontWeight: "700", color: colors.fg },
-  badge: { fontSize: 12, color: colors.muted },
-  row: { flexDirection: "row", alignItems: "center", gap: 12, padding: 12, borderRadius: 12 },
-  rowBg: { backgroundColor: colors.bg0 },
-  rowHidden: { opacity: 0.4 },
-  body: { flex: 1 },
-  sym: { fontSize: 14, fontWeight: "600", color: colors.fg },
-  name: { fontSize: 12, color: colors.muted },
-  bal: { fontSize: 14, fontWeight: "600", color: colors.fg },
-  emptyAssets: { color: colors.muted, fontSize: 13, textAlign: "center", paddingVertical: 24 },
-  stickyActions: { borderTopWidth: 1, borderTopColor: colors.line, paddingVertical: 10, backgroundColor: colors.bg0 },
-  addTokenRow: { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 8, paddingTop: 8 },
-  addTokenInput: { flex: 1, fontSize: 13, fontFamily: "monospace", color: colors.fg, backgroundColor: colors.bg2, borderRadius: 8, borderWidth: 1, borderColor: colors.line, paddingVertical: 8, paddingHorizontal: 12 },
-  addTokenBtn: { width: 36, height: 36, borderRadius: 8, backgroundColor: colors.bg2, alignItems: "center", justifyContent: "center" },
-  unavailableTokenContract: { fontSize: 12, fontFamily: "monospace", color: colors.fg, backgroundColor: colors.bg2, borderRadius: 10, padding: 10 },
-  footer: { flexDirection: "row", justifyContent: "center", gap: 16, paddingVertical: 12 },
-  fLink: { paddingVertical: 6, paddingHorizontal: 12, borderRadius: 8 },
-  fText: { fontSize: 12, color: colors.muted },
-});
+const useStyles = themed((colors) => ({
+  hero: { alignItems: "center", gap: 14, paddingTop: 26, paddingBottom: 16, marginHorizontal: -GUTTER, paddingHorizontal: GUTTER },
+  watermark: { top: -34, right: -58 },
+  balance: { maxWidth: "100%" },
+  actions: { flexDirection: "row", gap: 9 },
+  action: {
+    flex: 1,
+    alignItems: "center",
+    gap: 7,
+    paddingVertical: 14,
+    borderRadius: RADIUS + 2,
+    borderCurve: "continuous",
+    borderWidth: 1,
+    borderColor: colors.line,
+    backgroundColor: colors.raised
+  },
+  pressed: { backgroundColor: colors.sunken },
+  blocked: { opacity: 0.4 },
+  rowAmount: { flexShrink: 1, maxWidth: "48%", textAlign: "right" }
+}));

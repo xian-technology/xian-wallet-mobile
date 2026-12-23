@@ -1,18 +1,24 @@
 import React, { useCallback, useState } from "react";
 import { useFocusEffect } from "@react-navigation/native";
-import { View, Text, StyleSheet, TouchableOpacity, ScrollView, ActivityIndicator } from "react-native";
-import { Feather } from "@expo/vector-icons";
+import { ActivityIndicator, View } from "react-native";
 import * as Clipboard from "expo-clipboard";
 import QRCode from "react-native-qrcode-svg";
-import { colors } from "../theme/colors";
-import { useWallet } from "../lib/wallet-context";
-
+import { AddressBlock } from "../components/Address";
+import { Empty } from "../components/Banner";
 import { Button } from "../components/Button";
+import { Enter } from "../components/motion";
+import { Group, Row } from "../components/Row";
+import { Screen } from "../components/Screen";
+import { Txt } from "../components/Txt";
+import { lightTap } from "../lib/haptics";
+import { useWallet } from "../lib/wallet-context";
 import type { RootStackScreenProps } from "../navigation/types";
+import { INK, PAPER, themed, useColors } from "../theme";
 
 export function ReceiveScreen({ navigation }: RootStackScreenProps<"Receive">) {
   const { state, showToast, controller } = useWallet();
-  const [copied, setCopied] = useState(false);
+  const colors = useColors();
+  const styles = useStyles();
   const [checked, setChecked] = useState<{ key: string; address?: string; error?: string }>();
   const key = JSON.stringify([state.unlocked, state.rpcUrl, state.activeNetworkId, state.publicKey]);
 
@@ -33,6 +39,7 @@ export function ReceiveScreen({ navigation }: RootStackScreenProps<"Receive">) {
   const address = checked?.key === key ? checked.address : undefined;
   const handleCopy = async () => {
     if (!address || !controller) return;
+    lightTap();
     try {
       if (await controller.accountSecurity({ action: "receive" }) !== address)
         throw new Error("Wallet changed while checking the receive address.");
@@ -41,130 +48,57 @@ export function ReceiveScreen({ navigation }: RootStackScreenProps<"Receive">) {
       showToast(error instanceof Error ? error.message : "Receive address unavailable.", "danger");
       return;
     }
-    setCopied(true);
     showToast("Address copied.", "success");
-    setTimeout(() => setCopied(false), 2000);
   };
 
-  const privateLink = state.unlocked && <Button title="Receive private XIAN" variant="secondary"
-    onPress={() => navigation.navigate("PrivatePayments", { section: "receive" })} />;
+  const privately = state.unlocked && (
+    <Group>
+      <Row
+        title="Receive privately"
+        note="With an invoice you use once"
+        icon="shield"
+        leads="in"
+        onPress={() => navigation.navigate("PrivatePayments", { section: "receive" })}
+      />
+    </Group>
+  );
+
   if (!address) {
-    const checking = state.unlocked && !(checked?.key === key && checked.error);
+    const error = checked?.key === key ? checked.error : undefined;
     return (
-      <View style={[styles.container, styles.emptyState]}>
-        {checking ? <ActivityIndicator color={colors.accent} /> : <Feather name="lock" size={32} color={colors.muted} />}
-        <Text style={styles.heading}>{checking ? "Checking public address…" : "Public address unavailable"}</Text>
-        <Text style={styles.sub}>{!state.unlocked ? "Unlock your wallet to view your receive address." :
-          (checked?.key === key && checked.error) || "Verifying your account on the selected network."}</Text>
-        {privateLink}
-      </View>
+      <Screen>
+        <View style={styles.center}>
+          {state.unlocked && !error ? (
+            <>
+              <ActivityIndicator color={colors.muted} />
+              <Txt tone="muted">Checking your address…</Txt>
+            </>
+          ) : (
+            <Empty icon="lock" title="Address unavailable">
+              {state.unlocked ? error! : "Unlock your wallet to see your address."}
+            </Empty>
+          )}
+        </View>
+        {privately}
+      </Screen>
     );
   }
 
   return (
-    <ScrollView style={styles.page} contentContainerStyle={styles.container}>
-      <Text style={styles.heading}>Public address</Text>
-      <Text style={styles.sub}>Share your address to receive tokens.</Text>
-
-      <View style={styles.qrContainer}>
-        <QRCode
-          value={address}
-          size={200}
-          backgroundColor={colors.fg}
-          color={colors.bg0}
-        />
-      </View>
-
-      <TouchableOpacity style={styles.addressBox} onPress={handleCopy} activeOpacity={0.7}>
-        {[0, 1, 2, 3].map((row) => (
-          <View key={row} style={styles.addressRow}>
-            {[0, 1, 2, 3].map((col) => {
-              const i = row * 4 + col;
-              const chunk = address.slice(i * 4, i * 4 + 4);
-              return (
-                <Text
-                  key={col}
-                  style={[styles.addressChunk, i % 2 === 0 ? styles.chunkBright : styles.chunkDim]}
-                >
-                  {chunk}
-                </Text>
-              );
-            })}
-          </View>
-        ))}
-      </TouchableOpacity>
-
-      <TouchableOpacity style={styles.copyBtn} onPress={handleCopy}>
-        <Text style={styles.copyText}>
-          {copied ? "Copied!" : "Copy Address"}
-        </Text>
-      </TouchableOpacity>
-      {privateLink}
-    </ScrollView>
+    <Screen footer={<Button title="Copy address" icon="copy" onPress={() => void handleCopy()} />}>
+      <Enter style={styles.center}>
+        <View style={styles.qr}>
+          <QRCode value={address} size={208} backgroundColor={PAPER} color={INK} />
+        </View>
+        <Txt kind="heading">Your Xian address</Txt>
+        <AddressBlock address={address} onPress={() => void handleCopy()} />
+      </Enter>
+      {privately}
+    </Screen>
   );
 }
 
-const styles = StyleSheet.create({
-  page: { flex: 1, backgroundColor: colors.bg0 },
-  container: {
-    flexGrow: 1,
-    backgroundColor: colors.bg0,
-    padding: 24,
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 20,
-  },
-  emptyState: {
-    gap: 12,
-  },
-  heading: {
-    fontSize: 22,
-    fontWeight: "700",
-    color: colors.fg,
-  },
-  sub: {
-    fontSize: 14,
-    color: colors.muted,
-  },
-  qrContainer: {
-    padding: 16,
-    backgroundColor: colors.fg,
-    borderRadius: 16,
-  },
-  addressBox: {
-    backgroundColor: colors.bg2,
-    padding: 16,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: colors.line,
-    gap: 6,
-  },
-  addressRow: {
-    flexDirection: "row",
-    justifyContent: "center",
-    gap: 12,
-  },
-  addressChunk: {
-    fontFamily: "monospace",
-    fontSize: 15,
-    fontWeight: "600",
-    letterSpacing: 1,
-  },
-  chunkBright: {
-    color: colors.fg,
-  },
-  chunkDim: {
-    color: colors.muted,
-  },
-  copyBtn: {
-    backgroundColor: colors.accentSoft,
-    paddingVertical: 12,
-    paddingHorizontal: 24,
-    borderRadius: 999,
-  },
-  copyText: {
-    color: colors.accent,
-    fontWeight: "600",
-    fontSize: 14,
-  },
-});
+const useStyles = themed((colors) => ({
+  center: { flex: 1, alignItems: "center", justifyContent: "center", gap: 14 },
+  qr: { padding: 18, marginBottom: 8, borderRadius: 24, borderCurve: "continuous", borderWidth: 1, borderColor: colors.line, backgroundColor: PAPER }
+}));

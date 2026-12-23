@@ -1,52 +1,68 @@
 import React from "react";
-import { View, Text, StyleSheet, type ViewStyle } from "react-native";
-import { colors } from "../theme/colors";
+import { Pressable, View } from "react-native";
+import { RADIUS, themed, type Colors } from "../theme";
+import { Txt } from "./Txt";
 
 interface CardProps {
   title?: string;
   subtitle?: string;
-  children: React.ReactNode;
-  style?: ViewStyle;
+  children?: React.ReactNode;
 }
 
-export function Card({ title, subtitle, children, style }: CardProps) {
+export function Card({ title, subtitle, children }: CardProps) {
+  const styles = useStyles();
   return (
-    <View style={[styles.card, style]}>
-      {(title || subtitle) && (
-        <View style={styles.header}>
-          {title && <Text style={styles.title}>{title}</Text>}
-          {subtitle && <Text style={styles.subtitle}>{subtitle}</Text>}
-        </View>
-      )}
-      <View style={styles.body}>{children}</View>
+    <View style={styles.card}>
+      {title && <Txt kind="title" accessibilityRole="header">{title}</Txt>}
+      {subtitle && <Txt kind="note" tone="muted" style={styles.subtitle}>{subtitle}</Txt>}
+      {children}
     </View>
   );
 }
 
-const styles = StyleSheet.create({
+interface FactProps {
+  label: string;
+  value: string;
+  mono?: boolean;
+  tone?: keyof Colors;
+  /** Shows the start and the end on one line; without it the value is shown in full. */
+  short?: boolean;
+  onPress?: () => void;
+}
+
+/** A name and its value, as in a receipt. */
+export function Fact({ label, value, mono, tone, short, onPress }: FactProps) {
+  const styles = useStyles();
+  const line = (
+    <View style={styles.fact}>
+      <Txt kind="note" tone="muted" style={styles.label}>{label}</Txt>
+      <Txt
+        kind={mono ? "mono" : "label"}
+        tone={tone}
+        numberOfLines={short ? 1 : undefined}
+        ellipsizeMode="middle"
+        style={[styles.value, onPress && styles.link]}
+      >
+        {value}
+      </Txt>
+    </View>
+  );
+  return onPress ? <Pressable accessibilityRole="button" onPress={onPress}>{line}</Pressable> : line;
+}
+
+const useStyles = themed((colors) => ({
   card: {
-    backgroundColor: colors.bg1,
-    borderRadius: 16,
+    gap: 12,
+    padding: 16,
+    borderRadius: RADIUS + 2,
+    borderCurve: "continuous",
     borderWidth: 1,
     borderColor: colors.line,
-    overflow: "hidden",
+    backgroundColor: colors.raised
   },
-  header: {
-    padding: 16,
-    paddingBottom: 0,
-  },
-  title: {
-    fontSize: 15,
-    fontWeight: "600",
-    color: colors.fg,
-  },
-  subtitle: {
-    fontSize: 12,
-    color: colors.muted,
-    marginTop: 2,
-  },
-  body: {
-    padding: 16,
-    gap: 12,
-  },
-});
+  subtitle: { marginTop: -8 },
+  fact: { flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between", gap: 16, paddingVertical: 2 },
+  label: { flexShrink: 0, maxWidth: "45%" },
+  value: { flexShrink: 1, textAlign: "right" },
+  link: { textDecorationLine: "underline" }
+}));

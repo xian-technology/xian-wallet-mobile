@@ -1,6 +1,6 @@
 import { describe, expect, it } from "@jest/globals";
 
-import { formatChiWithXian, unusedChiCost, unusedChiWarning } from "../unused-chi";
+import { formatChiWithXian, formatFee, unusedChiCost, unusedChiWarning } from "../unused-chi";
 
 // Since execution revision 14 a paid transaction pays the chi it uses plus
 // half of the chi it supplies but leaves unused (rounded down).
@@ -55,8 +55,8 @@ describe("unusedChiWarning", () => {
 
   it("frames a budget that at least doubles the fee as an overpayment", () => {
     expect(unusedChiWarning(unusedChiCost({ supplied: 50_000, estimated: 312 })!, 20)).toBe(
-      `This chi limit is ${(160).toLocaleString()}x what the call needs (312 chi). ` +
-        `Half of unused chi is charged: about ${(24_844).toLocaleString()} (~${(1_242.2).toLocaleString()} XIAN) extra.`
+      `This chi limit is ${(160).toLocaleString("en-US")}x what the call needs (312 chi). ` +
+        `Half of unused chi is charged: about ${(24_844).toLocaleString("en-US")} (~${(1_242.2).toLocaleString("en-US")} XIAN) extra.`
     );
   });
 
@@ -71,6 +71,13 @@ describe("formatChiWithXian", () => {
     expect(formatChiWithXian(500, null)).toBe("500");
     expect(formatChiWithXian(null, 25)).toBe("Not provided");
     // A limit beyond the safe-integer range stays exact, without a cost.
-    expect(formatChiWithXian(2n ** 60n, 25)).toBe((2n ** 60n).toLocaleString());
+    expect(formatChiWithXian(2n ** 60n, 25)).toBe((2n ** 60n).toLocaleString("en-US"));
   });
+});
+
+it("says a fee in XIAN, with the chi it stands for", () => {
+  expect(formatFee(312, 20)).toBe("15.6 XIAN (312 chi)");
+  expect(formatFee(312, null)).toBe("312 chi");
+  expect(formatFee(312n, 20)).toBe("312 chi");
+  expect(formatFee(null, 20)).toBe("Not provided");
 });
