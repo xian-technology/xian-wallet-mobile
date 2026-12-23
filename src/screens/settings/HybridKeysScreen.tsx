@@ -107,6 +107,7 @@ export function HybridKeysScreen() {
     if (result.sender) setSender(result.sender);
     if (result.ready) setReady(true);
     setOutcome(resultText(action, result));
+    if (action === "restore") setOldPassword("");
     if (action === "restore" || action === "activate") await refresh();
   };
 

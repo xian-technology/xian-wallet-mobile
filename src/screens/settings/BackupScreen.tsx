@@ -9,6 +9,7 @@ import { Card } from "../../components/Card";
 import { Disclosure } from "../../components/Disclosure";
 import { Input, SECRET_INPUT } from "../../components/Input";
 import { Screen } from "../../components/Screen";
+import { MIN_PASSWORD_LENGTH, newPasswordProblem } from "../../lib/new-password";
 import { pickWalletBackup } from "../../lib/pick-wallet-backup";
 import { useTask } from "../../lib/use-task";
 import { parseWalletBackupJson } from "../../lib/wallet-backup";
@@ -34,6 +35,7 @@ export function BackupScreen() {
   const exporting = useTask();
   const importing = useTask();
   const [newPassword, setNewPassword] = useState("");
+  const [repeated, setRepeated] = useState("");
   const [backup, setBackup] = useState<string | null>(null);
   const [file, setFile] = useState<{ name: string; json: string } | null>(null);
   const [password, setPassword] = useState("");
@@ -42,8 +44,11 @@ export function BackupScreen() {
   const makeBackup = () =>
     exporting.run(async () => {
       if (!controller) return;
+      const problem = newPasswordProblem(newPassword, repeated);
+      if (problem) throw new Error(problem);
       setBackup(JSON.stringify(await controller.exportWallet(newPassword), null, 2));
       setNewPassword("");
+      setRepeated("");
     });
 
   const chooseFile = () =>
@@ -72,7 +77,8 @@ export function BackupScreen() {
   return (
     <Screen>
       <Card title="Export" subtitle="Saves accounts, networks and assets to a file that only this password opens. Contacts are not included.">
-        <Input label="Backup password" secureTextEntry value={newPassword} onChangeText={setNewPassword} />
+        <Input label="Backup password" placeholder={`At least ${MIN_PASSWORD_LENGTH} characters`} secureTextEntry value={newPassword} onChangeText={setNewPassword} />
+        <Input label="Repeat it" secureTextEntry value={repeated} onChangeText={setRepeated} />
         <Button title="Export backup" loading={exporting.busy} disabled={!newPassword} onPress={() => void makeBackup()} />
         {backup && (
           <>

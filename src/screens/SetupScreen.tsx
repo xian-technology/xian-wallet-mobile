@@ -13,6 +13,7 @@ import { Screen, useInsets } from "../components/Screen";
 import { Seal, Watermark } from "../components/Seal";
 import { Txt } from "../components/Txt";
 import { lightTap } from "../lib/haptics";
+import { MIN_PASSWORD_LENGTH, newPasswordProblem } from "../lib/new-password";
 import { pickWalletBackup } from "../lib/pick-wallet-backup";
 import { parseWalletBackupJson } from "../lib/wallet-backup";
 import { useWallet } from "../lib/wallet-context";
@@ -43,9 +44,6 @@ const FORMS: Record<Form, { title: string; lead: string; submit: string }> = {
     submit: "Import backup"
   }
 };
-
-/** Applies to new wallets; restored backups keep their password. */
-const MIN_PASSWORD_LENGTH = 12;
 
 const LOCAL_NETWORK: NetworkDraft = {
   name: "Local node",
@@ -153,10 +151,8 @@ function SetupForm({ form, onBack, onPhrase }: { form: Form; onBack: () => void;
 
   const problem = (): string | null => {
     if (form !== "create" && !secret.trim()) return `Enter your ${text.title.toLowerCase()}.`;
-    if (!password) return isBackup ? "Enter the backup password." : "Choose a password.";
-    if (isBackup) return null;
-    if (password.length < MIN_PASSWORD_LENGTH) return `Use at least ${MIN_PASSWORD_LENGTH} characters for the password.`;
-    return password === repeated ? null : "The passwords do not match.";
+    if (isBackup) return password ? null : "Enter the backup password.";
+    return newPasswordProblem(password, repeated);
   };
 
   const makeWallet = async (wallet: NonNullable<typeof controller>): Promise<string | undefined> => {

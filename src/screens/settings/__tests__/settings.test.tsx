@@ -204,10 +204,19 @@ describe("backup", () => {
   it("exports with a password of its own", async () => {
     controller.exportWallet.mockResolvedValueOnce(backup);
     const screen = await render(<BackupScreen />);
-    await fireEvent.changeText(screen.getByLabelText("Backup password"), "file-pass");
-    await fireEvent.press(screen.getByText("Export backup"));
+    const exportWith = async (password: string, repeated: string) => {
+      await fireEvent.changeText(screen.getByLabelText("Backup password"), password);
+      await fireEvent.changeText(screen.getByLabelText("Repeat it"), repeated);
+      await fireEvent.press(screen.getByText("Export backup"));
+    };
+    await exportWith("file-pass", "file-pass");
+    await waitFor(() => expect(showToast).toHaveBeenLastCalledWith("Use at least 12 characters for the password.", "danger"));
+    await exportWith("long file-pass", "long file-pas");
+    await waitFor(() => expect(showToast).toHaveBeenLastCalledWith("The passwords do not match.", "danger"));
+    expect(controller.exportWallet).not.toHaveBeenCalled();
+    await exportWith("long file-pass", "long file-pass");
     await fireEvent.press(await screen.findByText("Copy"));
-    expect(controller.exportWallet).toHaveBeenCalledWith("file-pass");
+    expect(controller.exportWallet).toHaveBeenCalledWith("long file-pass");
     expect(Clipboard.setStringAsync).toHaveBeenCalledWith(JSON.stringify(backup, null, 2));
   });
 
@@ -235,6 +244,24 @@ describe("backup", () => {
 });
 
 describe("contacts", () => {
+  it("asks before it saves what is no Xian address", async () => {
+    const screen = await render(<ContactsScreen />);
+    const enter = async (address: string) => {
+      await fireEvent.changeText(screen.getByLabelText("Name"), "Dave");
+      await fireEvent.changeText(screen.getByLabelText("Address"), address);
+      await fireEvent.press(screen.getByText("Save contact"));
+    };
+    await enter("abc");
+    await fireEvent.press(screen.getByText("Cancel"));
+    expect(setContacts).not.toHaveBeenCalled();
+    await enter("abc");
+    await fireEvent.press(screen.getByText("Save anyway"));
+    await waitFor(() => expect(setContacts).toHaveBeenCalledWith([expect.objectContaining({ address: "abc" })]));
+    // One written in capitals is one, and is kept the way the network writes it.
+    await enter("AB".repeat(32));
+    await waitFor(() => expect(setContacts).toHaveBeenLastCalledWith([expect.objectContaining({ address: "ab".repeat(32) })]));
+  });
+
   it("adds a trimmed contact and removes one after a yes", async () => {
     const carol = { id: "c", name: "Carol", address: "c".repeat(64) };
     wallet({ contacts: [carol] });

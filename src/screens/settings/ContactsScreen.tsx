@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { normalizeXianRecipient } from "@xian-tech/client";
 import { ConfirmDialog } from "../../components/AppDialog";
 import { Empty } from "../../components/Banner";
 import { Button, IconButton } from "../../components/Button";
@@ -7,6 +8,7 @@ import { CODE_INPUT, Input } from "../../components/Input";
 import { Group, Row } from "../../components/Row";
 import { Screen } from "../../components/Screen";
 import { AccountSeal } from "../../components/Seal";
+import { isRecognizedXianRecipient } from "../../lib/runtime-input";
 import { useTask } from "../../lib/use-task";
 import { useWallet, type Contact } from "../../lib/wallet-context";
 
@@ -16,13 +18,16 @@ export function ContactsScreen() {
   const [name, setName] = useState("");
   const [address, setAddress] = useState("");
   const [removing, setRemoving] = useState<Contact | null>(null);
+  const [doubtful, setDoubtful] = useState(false);
+  const recipient = normalizeXianRecipient(address);
 
   const add = async () => {
-    const contact = { id: globalThis.crypto.randomUUID(), name: name.trim(), address: address.trim() };
+    const contact = { id: globalThis.crypto.randomUUID(), name: name.trim(), address: recipient };
     if (await run(() => setContacts([...state.contacts, contact]), "Contact saved.")) {
       setName("");
       setAddress("");
     }
+    setDoubtful(false);
   };
 
   const remove = async () => {
@@ -52,8 +57,17 @@ export function ContactsScreen() {
       <Card title="New contact">
         <Input label="Name" value={name} onChangeText={setName} placeholder="e.g. Alice" />
         <Input {...CODE_INPUT} mono label="Address" value={address} onChangeText={setAddress} placeholder="Wallet address" />
-        <Button title="Save contact" variant="secondary" loading={busy} disabled={!name.trim() || !address.trim()} onPress={() => void add()} />
+        <Button title="Save contact" variant="secondary" loading={busy} disabled={!name.trim() || !address.trim()} onPress={() => (isRecognizedXianRecipient(recipient) ? void add() : setDoubtful(true))} />
       </Card>
+      <ConfirmDialog
+        visible={doubtful}
+        title="Save this address?"
+        message={`This is neither a Xian address nor a contract name: ${recipient}`}
+        confirmTitle="Save anyway"
+        loading={busy}
+        onCancel={() => setDoubtful(false)}
+        onConfirm={() => void add()}
+      />
       <ConfirmDialog
         visible={removing != null}
         title={`Remove ${removing?.name ?? "contact"}?`}
