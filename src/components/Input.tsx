@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { TextInput, View, type TextInputProps } from "react-native";
 import { textStyles, themed, useColors, useScheme } from "../theme";
+import { IconButton } from "./Button";
 import { Txt } from "./Txt";
 
 /** A typed phrase or key must not reach the keyboard's dictionary, spelling service or autofill. */
@@ -21,11 +22,13 @@ export interface InputProps extends TextInputProps {
   end?: React.ReactNode;
 }
 
-export function Input({ label, mono, end, style, multiline, onFocus, onBlur, ...props }: InputProps) {
+/** A field with `secureTextEntry` can be read while its eye is open. */
+export function Input({ label, mono, end, style, multiline, secureTextEntry, onFocus, onBlur, ...props }: InputProps) {
   const colors = useColors();
   const styles = useStyles();
   const scheme = useScheme();
   const [focused, setFocused] = useState(false);
+  const [shown, setShown] = useState(false);
   return (
     <View style={styles.container}>
       {label ? <Txt kind="label" tone="ink2">{label}</Txt> : null}
@@ -45,8 +48,13 @@ export function Input({ label, mono, end, style, multiline, onFocus, onBlur, ...
             onBlur?.(event);
           }}
           {...props}
+          secureTextEntry={secureTextEntry && !shown}
+          {...(shown && SECRET_INPUT)}
           style={[styles.input, mono && MONO, multiline && styles.multiline, style]}
         />
+        {secureTextEntry && (
+          <IconButton icon={shown ? "eye-off" : "eye"} label={shown ? "Hide password" : "Show password"} onPress={() => setShown(!shown)} />
+        )}
         {end}
       </View>
     </View>
