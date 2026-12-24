@@ -108,12 +108,12 @@ export function ReceiveScreen({ navigation }: RootStackScreenProps<"Receive">) {
         </View>
         <Txt kind="heading">Your Xian address</Txt>
         <AddressBlock address={address} onPress={() => void handleCopy()} />
-        {!confirmed && (
-          <Banner tone="warning">
-            The network cannot be reached, so your address is not checked. Check it again before you get paid if you changed its keys on another device, or if this network requires hybrid accounts.
-          </Banner>
-        )}
       </Enter>
+      {!confirmed && (
+        <Banner tone="warning">
+          The network cannot be reached, so your address is not checked. Check it again before you get paid if you changed its keys on another device, or if this network requires hybrid accounts.
+        </Banner>
+      )}
       {more(true)}
     </Screen>
   );
