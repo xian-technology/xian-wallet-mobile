@@ -1,5 +1,6 @@
 import React from "react";
-import { fireEvent, render, waitFor } from "@testing-library/react-native";
+import { act, fireEvent, render, waitFor } from "@testing-library/react-native";
+import { AppState, type AppStateStatus } from "react-native";
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 
 const mockUseWallet = jest.fn() as jest.Mock;
@@ -29,9 +30,20 @@ describe("LockScreen", () => {
   const mockIsBiometricUnlockEnabled = jest.fn() as jest.Mock;
   const mockRemoveWallet = jest.fn() as jest.Mock;
   const mockLockedByHand = jest.fn(() => false);
+  let listeners: Array<() => void> = [];
+  const app = (status: AppStateStatus) => act(async () => {
+    AppState.currentState = status;
+    listeners.forEach((listener) => listener());
+  });
 
   beforeEach(() => {
     jest.clearAllMocks();
+    listeners = [];
+    AppState.currentState = "active";
+    jest.spyOn(AppState, "addEventListener").mockImplementation((_event, listener) => {
+      listeners.push(listener as () => void);
+      return { remove: () => { listeners = listeners.filter((entry) => entry !== listener); } } as never;
+    });
     mockLockedByHand.mockReturnValue(false);
     mockGetBiometricStatus.mockImplementation(async () => ({
       available: true,
@@ -65,6 +77,37 @@ describe("LockScreen", () => {
     expect(screen.queryByText("Unlock with Fingerprint")).toBeNull();
     expect(mockUnlock).not.toHaveBeenCalled();
     expect(mockRefresh).toHaveBeenCalled();
+  });
+
+  // Android shows no prompt for an app that is not in front, and never says so.
+  it("asks for the fingerprint only once the wallet is in front", async () => {
+    AppState.currentState = "background";
+    const screen = await render(<LockScreen />);
+    await screen.findByText("Confirm Fingerprint to unlock.");
+    expect(mockUnlockWithBiometrics).not.toHaveBeenCalled();
+
+    await app("active");
+    expect(mockUnlockWithBiometrics).toHaveBeenCalledTimes(1);
+  });
+
+  // On iOS the prompt itself takes the app out of the front for a moment.
+  it("does not ask again because the prompt came and went", async () => {
+    mockUnlockWithBiometrics.mockImplementation(() => new Promise(() => undefined));
+    await render(<LockScreen />);
+    await waitFor(() => expect(mockUnlockWithBiometrics).toHaveBeenCalledTimes(1));
+    await app("inactive");
+    await app("active");
+    expect(mockUnlockWithBiometrics).toHaveBeenCalledTimes(1);
+  });
+
+  it("opens with the password when the fingerprint prompt never answers", async () => {
+    mockUnlockWithBiometrics.mockImplementation(() => new Promise(() => undefined));
+    const screen = await render(<LockScreen />);
+    await fireEvent.press(await screen.findByText("Use password"));
+    expect(screen.queryByText("Use password")).toBeNull();
+    await fireEvent.changeText(screen.getByPlaceholderText("Password"), "test password");
+    await fireEvent.press(screen.getByText("Unlock"));
+    await waitFor(() => expect(mockUnlock).toHaveBeenCalledWith("test password"));
   });
 
   it("removes the wallet and its connections for who forgot the password", async () => {

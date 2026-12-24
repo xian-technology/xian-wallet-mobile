@@ -15,11 +15,12 @@ const PROPS = {
 const live = (props: object = {}) =>
   renderHook((next: object) => useLiveBalances(next as never), { initialProps: { ...PROPS, ...props } });
 const wait = (ms: number) => act(async () => { await jest.advanceTimersByTimeAsync(ms); });
-const app = (status: AppStateStatus) => act(async () => say(status));
+const app = (status: AppStateStatus) => act(async () => { AppState.currentState = status; say(status); });
 
 beforeEach(() => {
   jest.useFakeTimers();
   jest.clearAllMocks();
+  AppState.currentState = "active";
   jest.spyOn(AppState, "addEventListener").mockImplementation((_event, listener) => {
     say = listener as typeof say;
     return { remove: jest.fn() } as never;
@@ -51,6 +52,14 @@ it("rests in the background and reads balances on return", async () => {
   await app("active");
   expect(refreshBalances).toHaveBeenCalledTimes(2);
   expect(watchTransfers).toHaveBeenCalledTimes(2);
+});
+
+it("rests from the start when it is opened behind the lock of the phone", async () => {
+  AppState.currentState = "background";
+  await live();
+  await wait(60_000);
+  expect(refreshBalances).not.toHaveBeenCalled();
+  expect(watchTransfers).not.toHaveBeenCalled();
 });
 
 it("goes on under the notification shade", async () => {

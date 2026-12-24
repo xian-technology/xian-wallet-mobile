@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from "react";
-import { AppState } from "react-native";
+import { useEffect, useRef } from "react";
 import type { XianRpcClient } from "./rpc-client";
 import type { ReceivedAmount } from "./transfer-feed";
+import { useAppState } from "./use-app-state";
 
 const READ_EVERY_MS = 30_000;
 
@@ -19,15 +19,6 @@ interface LiveBalances {
   onReceived: (received: ReceivedAmount[]) => void;
 }
 
-function useInFront(): boolean {
-  const [inFront, setInFront] = useState(true);
-  useEffect(() => {
-    const listener = AppState.addEventListener("change", (status) => setInFront(status !== "background"));
-    return () => listener.remove();
-  }, []);
-  return inFront;
-}
-
 /**
  * Keeps the balances current while the wallet is open and in front. The node
  * tells of transfers at once; reading regularly catches what it cannot tell:
@@ -36,7 +27,7 @@ function useInFront(): boolean {
 export function useLiveBalances({
   rpc, account, address, contracts, open, reachable, refreshBalances, onReceived
 }: LiveBalances): void {
-  const watching = useInFront() && open;
+  const watching = useAppState() !== "background" && open;
   const tokens = contracts.join();
   const say = useRef(onReceived);
   useEffect(() => { say.current = onReceived; }, [onReceived]);

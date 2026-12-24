@@ -10,6 +10,7 @@ import { Screen, useInsets } from "../components/Screen";
 import { Seal, Watermark } from "../components/Seal";
 import { Txt } from "../components/Txt";
 import { removeWallet } from "../lib/remove-wallet";
+import { useAppState } from "../lib/use-app-state";
 import { useWallet } from "../lib/wallet-context";
 import { errorTap, successTap } from "../lib/haptics";
 import { getBiometricStatus } from "../lib/biometrics";
@@ -20,6 +21,8 @@ const MAX_BIOMETRIC_UNLOCK_FAILURES = 5;
 export function LockScreen() {
   const { state, refresh, controller } = useWallet();
   const { top } = useInsets();
+  // Android shows no prompt for an app that is not in front, and never answers: the wallet would wait forever.
+  const inFront = useAppState() === "active";
   const { bg } = useColors();
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
@@ -116,6 +119,7 @@ export function LockScreen() {
 
   useEffect(() => {
     if (
+      !inFront ||
       !biometricChecked ||
       !useBiometricOnly ||
       waitsForTap ||
@@ -127,7 +131,7 @@ export function LockScreen() {
 
     biometricAutoPromptedRef.current = true;
     void handleBiometricUnlock();
-  }, [biometricChecked, biometricLoading, handleBiometricUnlock, useBiometricOnly, waitsForTap]);
+  }, [biometricChecked, biometricLoading, handleBiometricUnlock, inFront, useBiometricOnly, waitsForTap]);
 
   const confirmRemoval = async () => {
     setRemoving(true);
@@ -172,6 +176,9 @@ export function LockScreen() {
             )}
             {useBiometricOnly && waitsForTap && !waiting && (
               <Button title={biometricFailureCount > 0 ? `Try ${biometricLabel} again` : `Unlock with ${biometricLabel}`} onPress={() => void handleBiometricUnlock()} />
+            )}
+            {biometricChecked && useBiometricOnly && (
+              <Button title="Use password" variant="secondary" onPress={() => setPasswordFallback(true)} />
             )}
             <Button title="Forgot your password?" variant="ghost" onPress={() => setConfirmRemove(true)} />
           </>
