@@ -33,6 +33,13 @@ describe("UnusedChiBanner", () => {
     expect(screen.queryByText(/Use estimate/)).toBeNull();
   });
 
+  it("accepts the margin the estimate itself includes, but not more", async () => {
+    const estimate = { estimated: 4_968, supply: 5_088 };
+    expect((await render(<UnusedChiBanner supplied={5_088} estimate={estimate} chiRate={20} />)).toJSON()).toBeNull();
+    const screen = await render(<UnusedChiBanner supplied={5_090} estimate={estimate} chiRate={20} />);
+    expect(screen.getByText(/leaves 122 chi unused/)).toBeTruthy();
+  });
+
   it("renders nothing near the estimate or without a simulation", async () => {
     expect((await render(<UnusedChiBanner supplied={402} estimate={{ estimated: 400, supply: 402 }} chiRate={20} />)).toJSON()).toBeNull();
     expect((await render(<UnusedChiBanner supplied={50_000} estimate={null} chiRate={20} />)).toJSON()).toBeNull();

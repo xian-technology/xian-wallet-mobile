@@ -8,7 +8,7 @@ import { Button } from "./Button";
 /**
  * In-app banner for a chi limit above what the call needs: half of the unused
  * chi is charged (execution revision 14). Renders nothing without a
- * simulation or when the limit costs at most the SDK margin's 1 chi. With
+ * simulation or when the limit stays within the SDK margin. With
  * `onUseEstimate` (the user chose the limit) it offers the simulated estimate.
  */
 export function UnusedChiBanner({
@@ -22,7 +22,9 @@ export function UnusedChiBanner({
   chiRate: number | null;
   onUseEstimate?: () => void;
 }) {
-  const cost = estimate ? unusedChiCost({ supplied, estimated: estimate.estimated }) : null;
+  const cost = estimate
+    ? unusedChiCost({ supplied, estimated: estimate.estimated, margin: estimate.supply - estimate.estimated })
+    : null;
   const warning = cost ? unusedChiWarning(cost, chiRate) : null;
   if (!estimate || !cost || !warning) {
     return null;

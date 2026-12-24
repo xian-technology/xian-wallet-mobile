@@ -18,7 +18,7 @@ export interface UnusedChiCost {
   unused: number;
   /** What the unused chi costs: half of it, rounded down. */
   extraChi: number;
-  /** none: at most ACCEPTED_EXTRA_CHI; high: the extra at least doubles the fee. */
+  /** none: at most ACCEPTED_EXTRA_CHI or half the margin; high: the extra at least doubles the fee. */
   severity: UnusedChiSeverity;
 }
 
@@ -26,14 +26,20 @@ function isChiCount(value: unknown): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value > 0;
 }
 
-export function unusedChiCost(input: { supplied: number; estimated: number }): UnusedChiCost | null {
-  const { supplied, estimated } = input;
+export function unusedChiCost(input: {
+  supplied: number;
+  estimated: number;
+  /** The margin the wallet itself would add for this call. */
+  margin?: number;
+}): UnusedChiCost | null {
+  const { supplied, estimated, margin = 0 } = input;
   if (!isChiCount(supplied) || !isChiCount(estimated)) {
     return null;
   }
   const unused = Math.max(supplied - estimated, 0);
   const extraChi = Math.floor(unused / 2);
-  const severity = extraChi <= ACCEPTED_EXTRA_CHI ? "none" : extraChi >= estimated ? "high" : "caution";
+  const accepted = Math.max(ACCEPTED_EXTRA_CHI, Math.floor(margin / 2));
+  const severity = extraChi <= accepted ? "none" : extraChi >= estimated ? "high" : "caution";
   return { supplied, estimated, unused, extraChi, severity };
 }
 

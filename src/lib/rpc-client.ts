@@ -414,7 +414,7 @@ export class XianRpcClient {
       function: opts.function,
       kwargs: opts.kwargs
     });
-    const estimate = { estimated, supply: chiForEstimate(estimated) };
+    const estimate = { estimated, supply: chiForEstimate(estimated, undefined, opts) };
     const failure = simulationFailure(simulation);
     if (failure !== undefined) {
       throw new SimulationFailedError(estimate, failure);
