@@ -176,9 +176,9 @@ describe("XianRpcClient", () => {
     await expect(client.estimateChi(request)).resolves.toEqual({ estimated: 1000, supply: 1002 });
   });
 
-  it("supplies the larger margin for a validator withdrawal", async () => {
+  it("supplies the larger margin for claiming a validator withdrawal", async () => {
     const client = new XianRpcClient("http://127.0.0.1:26657");
-    const withdrawal = { sender: "a".repeat(64), contract: "validators", function: "undelegate", kwargs: {} };
+    const withdrawal = { sender: "a".repeat(64), contract: "validators", function: "claim_unbond", kwargs: {} };
 
     mockEstimateChi.mockImplementationOnce(async () => ({ estimated: 1000, simulation: { chi_used: 1000 } }));
     await expect(client.estimateChi(withdrawal)).resolves.toEqual({ estimated: 1000, supply: 1120 });
