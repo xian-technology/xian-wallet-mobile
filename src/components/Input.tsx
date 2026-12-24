@@ -22,6 +22,10 @@ export interface InputProps extends TextInputProps {
   end?: React.ReactNode;
 }
 
+function Eye({ open, onPress }: { open: boolean; onPress: () => void }) {
+  return <IconButton icon={open ? "eye-off" : "eye"} label={open ? "Hide password" : "Show password"} onPress={onPress} />;
+}
+
 /** A field with `secureTextEntry` can be read while its eye is open. */
 export function Input({ label, mono, end, style, multiline, secureTextEntry, onFocus, onBlur, ...props }: InputProps) {
   const colors = useColors();
@@ -52,9 +56,7 @@ export function Input({ label, mono, end, style, multiline, secureTextEntry, onF
           {...(shown && SECRET_INPUT)}
           style={[styles.input, mono && MONO, multiline && styles.multiline, style]}
         />
-        {secureTextEntry && (
-          <IconButton icon={shown ? "eye-off" : "eye"} label={shown ? "Hide password" : "Show password"} onPress={() => setShown(!shown)} />
-        )}
+        {secureTextEntry && <Eye open={shown} onPress={() => setShown(!shown)} />}
         {end}
       </View>
     </View>

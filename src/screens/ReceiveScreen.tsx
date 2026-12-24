@@ -16,10 +16,9 @@ import { useWallet } from "../lib/wallet-context";
 import type { RootStackScreenProps } from "../navigation/types";
 import { INK, PAPER, themed, useColors } from "../theme";
 
-export function ReceiveScreen({ navigation }: RootStackScreenProps<"Receive">) {
-  const { state, accountProfile, networkStatus, showToast, controller } = useWallet();
-  const colors = useColors();
-  const styles = useStyles();
+/** The account's address: `confirmed` by the node, shown anyway when no node answers, withheld when it says no. */
+function useReceiveAddress() {
+  const { state, networkStatus, controller } = useWallet();
   const [checked, setChecked] = useState<{ key: string; address?: string; error?: Error }>();
   // A node that comes back is asked again.
   const key = JSON.stringify([state.unlocked, state.rpcUrl, state.activeNetworkId, state.publicKey, networkStatus]);
@@ -42,6 +41,14 @@ export function ReceiveScreen({ navigation }: RootStackScreenProps<"Receive">) {
   // The node knows whether this wallet's keys still control the address. One that cannot be asked refuses nothing.
   const unanswered = error ? error instanceof TransportError : networkStatus === "unreachable";
   const address = confirmed ?? (state.unlocked && unanswered ? state.publicKey : undefined);
+  return { address, confirmed, error };
+}
+
+export function ReceiveScreen({ navigation }: RootStackScreenProps<"Receive">) {
+  const { state, accountProfile, showToast, controller } = useWallet();
+  const colors = useColors();
+  const styles = useStyles();
+  const { address, confirmed, error } = useReceiveAddress();
   const handleCopy = async () => {
     if (!address || !controller) return;
     lightTap();

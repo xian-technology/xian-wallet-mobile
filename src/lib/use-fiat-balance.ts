@@ -2,13 +2,12 @@ import { useCallback, useEffect, useState } from "react";
 import { FiatProblem, formatFiat, loadDollarRate, loadXianDollars } from "./fiat";
 import { useWallet } from "./wallet-context";
 
-/** The XIAN balance in the user's currency while they want to see it so; null shows XIAN. */
-export function useFiatBalance() {
-  const { state, rpc, prefs, updatePrefs, showToast } = useWallet();
+/** What one XIAN costs in the user's currency, kept up to date while they see it: null could not be loaded. */
+function useXianPrice() {
+  const { state, rpc, prefs } = useWallet();
   const { showFiat, fiatCurrency: currency } = prefs;
   const dollarToken = state.networkPresets.find(({ id }) => id === state.activeNetworkId)?.dollarToken;
   const key = JSON.stringify([state.activeNetworkId, dollarToken, currency]);
-  /** A price of null could not be loaded. */
   const [found, setFound] = useState<{ key: string; price: number | null }>();
 
   const load = useCallback(async () => {
@@ -27,13 +26,21 @@ export function useFiatBalance() {
     return () => { current = false; };
   }, [key, load, showFiat, state.assetBalances]);
 
-  const price = found?.key === key ? found.price : undefined;
+  const reload = async () => setFound({ key, price: await load() });
+  return { price: found?.key === key ? found.price : undefined, reload };
+}
+
+/** The XIAN balance in the user's currency while they want to see it so; null shows XIAN. */
+export function useFiatBalance() {
+  const { state, prefs, updatePrefs, showToast } = useWallet();
+  const { showFiat, fiatCurrency: currency } = prefs;
+  const { price, reload } = useXianPrice();
   const shown = showFiat && price !== null;
 
   const toggle = async () => {
     if (shown) return updatePrefs({ showFiat: false });
     try {
-      setFound({ key, price: await load() });
+      await reload();
       await updatePrefs({ showFiat: true });
     } catch (error) {
       showToast(error instanceof FiatProblem ? error.message : "The price of XIAN could not be loaded.", "warning");
