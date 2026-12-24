@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { Image, View } from "react-native";
 import * as Clipboard from "expo-clipboard";
 import {
@@ -6,44 +6,26 @@ import {
   useCameraPermissions,
   type BarcodeScanningResult,
 } from "expo-camera";
-import {
-  parseXianDappAction,
-  type XianDappPolicyArgumentScope
-} from "@xian-tech/provider";
 
-import { AppDialog, ConfirmDialog } from "../components/AppDialog";
-import { Banner, Empty, type Tone } from "../components/Banner";
+import { ConfirmDialog } from "../components/AppDialog";
+import { Banner, Empty } from "../components/Banner";
 import { Button, IconButton } from "../components/Button";
-import { Card, Fact } from "../components/Card";
 import { CODE_INPUT, Input } from "../components/Input";
 import { Enter } from "../components/motion";
-import { Group, Row, ToggleRow } from "../components/Row";
+import { Group, Row } from "../components/Row";
 import { Screen } from "../components/Screen";
 import { Sheet } from "../components/Sheet";
 import { Txt } from "../components/Txt";
-import { UnusedChiBanner } from "../components/UnusedChiBanner";
 import { RADIUS, themed } from "../theme";
 import { useWallet } from "../lib/wallet-context";
 import { removeTrustedDappPolicy } from "../lib/storage";
-import { revealHiddenCharacters } from "../lib/signing-policy";
-import type { WalletConnectVerification } from "../lib/walletconnect-policy";
 import {
-  approveWalletConnectProposal,
-  approveWalletConnectRequest,
   disconnectWalletConnectSession,
   extractWalletConnectUri,
-  getWalletConnectState,
-  initializeWalletConnect,
-  openWalletConnectLinks,
   pairWalletConnectUri,
-  rejectWalletConnectProposal,
-  rejectWalletConnectRequest,
-  subscribeWalletConnect,
-  type DappSessionProposal,
-  type DappSessionRequest,
-  type WalletConnectRuntimeState,
   type WalletConnectSessionSummary,
 } from "../lib/walletconnect";
+import { useWalletConnect } from "../lib/use-walletconnect";
 
 function formatTimestamp(value: number): string {
   return new Date(value).toLocaleString();
@@ -51,57 +33,6 @@ function formatTimestamp(value: number): string {
 
 function shortTopic(topic: string): string {
   return topic.length > 14 ? `${topic.slice(0, 8)}…${topic.slice(-4)}` : topic;
-}
-
-function requestTitle(request: DappSessionRequest): string {
-  const action = parseXianDappAction(request.request);
-  if (action?.contract && action.function) {
-    return `${action.contract}.${action.function}`;
-  }
-  return request.request.method;
-}
-
-const HIDDEN_CHARACTERS_WARNING =
-  "This request contains invisible or text-direction characters. They are shown as [U+XXXX] markers.";
-
-function paramsText(params: unknown): string {
-  try {
-    return JSON.stringify(params ?? {}, null, 2);
-  } catch {
-    return String(params);
-  }
-}
-
-function requestPayload(request: DappSessionRequest): { text: string; revealed: boolean } {
-  return revealHiddenCharacters(paramsText(request.request.params));
-}
-
-function verificationNotice(verification: WalletConnectVerification | undefined): {
-  text: string;
-  tone: Tone;
-} {
-  const origin = verification?.origin ?? "an unknown site";
-  switch (verification?.status) {
-    case "verified":
-      return { text: `Verified domain: ${origin}`, tone: "ok" };
-    case "scam":
-      return { text: `Known scam domain: ${origin}. Do not connect.`, tone: "danger" };
-    case "mismatch":
-      return {
-        text: `Domain mismatch: this request came from ${origin}, not the site the app claims to be.`,
-        tone: "danger",
-      };
-    default:
-      return {
-        text: "Unverified domain: WalletConnect could not confirm which site this is.",
-        tone: "warning",
-      };
-  }
-}
-
-function VerificationNotice({ verification }: { verification?: WalletConnectVerification }) {
-  const notice = verificationNotice(verification);
-  return <Banner tone={notice.tone}>{notice.text}</Banner>;
 }
 
 function policySessionName(
@@ -149,44 +80,14 @@ function ConnectedAppIcon({ session }: { session: WalletConnectSessionSummary })
 export function AppsScreen() {
   const styles = useStyles();
   const { state, refresh, showToast } = useWallet();
-  const [wcState, setWcState] = useState<WalletConnectRuntimeState>(() =>
-    getWalletConnectState()
-  );
+  const [wcState, syncWalletConnectState] = useWalletConnect();
   const [uri, setUri] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
-  const [trustScope, setTrustScope] =
-    useState<XianDappPolicyArgumentScope | null>(null);
-  const [broadTrustRequest, setBroadTrustRequest] =
-    useState<DappSessionRequest | null>(null);
   const [scannerVisible, setScannerVisible] = useState(false);
   const [manualPairingVisible, setManualPairingVisible] = useState(false);
   const [scanned, setScanned] = useState(false);
   const [disconnecting, setDisconnecting] = useState<WalletConnectSessionSummary | null>(null);
   const [cameraPermission, requestCameraPermission] = useCameraPermissions();
-
-  const syncWalletConnectState = useCallback(() => {
-    setWcState(getWalletConnectState());
-  }, []);
-
-  useEffect(() => {
-    const unsubscribe = subscribeWalletConnect(syncWalletConnectState);
-    void initializeWalletConnect().then(syncWalletConnectState);
-    return unsubscribe;
-  }, [syncWalletConnectState]);
-
-  useEffect(
-    () => openWalletConnectLinks((error) => showToast(error instanceof Error ? error.message : String(error), "danger")),
-    [showToast]
-  );
-
-  const activeProposal = wcState.proposals[0];
-  const activeRequest = wcState.requests[0];
-  const activePayload = activeRequest ? requestPayload(activeRequest) : null;
-
-  useEffect(() => {
-    setTrustScope(null);
-    setBroadTrustRequest(null);
-  }, [activeRequest?.id]);
 
   const policies = useMemo(
     () =>
@@ -253,65 +154,6 @@ export function AppsScreen() {
     }
   }
 
-  async function approveProposal(proposal: DappSessionProposal): Promise<void> {
-    setBusy(`proposal-${proposal.id}`);
-    try {
-      await approveWalletConnectProposal(proposal.id);
-      await refresh();
-      syncWalletConnectState();
-      showToast("App connected.", "success");
-    } catch (error) {
-      showToast(error instanceof Error ? error.message : String(error), "danger");
-    } finally {
-      setBusy(null);
-    }
-  }
-
-  async function rejectProposal(proposal: DappSessionProposal): Promise<void> {
-    setBusy(`proposal-${proposal.id}`);
-    try {
-      await rejectWalletConnectProposal(proposal.id);
-      syncWalletConnectState();
-    } finally {
-      setBusy(null);
-    }
-  }
-
-  async function approveRequest(
-    request: DappSessionRequest,
-    scope: XianDappPolicyArgumentScope | null = trustScope,
-    options: { confirmedBroad?: boolean } = {}
-  ): Promise<void> {
-    if (scope === "any" && !options.confirmedBroad) {
-      setBroadTrustRequest(request);
-      return;
-    }
-    setBusy(`request-${request.id}`);
-    try {
-      await approveWalletConnectRequest(request.id, {
-        trust: scope ?? undefined
-      });
-      await refresh();
-      syncWalletConnectState();
-      setBroadTrustRequest(null);
-      showToast("Request approved.", "success");
-    } catch (error) {
-      showToast(error instanceof Error ? error.message : String(error), "danger");
-    } finally {
-      setBusy(null);
-    }
-  }
-
-  async function rejectRequest(request: DappSessionRequest): Promise<void> {
-    setBusy(`request-${request.id}`);
-    try {
-      await rejectWalletConnectRequest(request.id);
-      syncWalletConnectState();
-    } finally {
-      setBusy(null);
-    }
-  }
-
   async function disconnect(session: WalletConnectSessionSummary): Promise<void> {
     setBusy(`disconnect-${session.topic}`);
     try {
@@ -337,10 +179,6 @@ export function AppsScreen() {
       setBusy(null);
     }
   }
-
-  const rejectActiveProposal = () => { if (activeProposal) void rejectProposal(activeProposal); };
-  const rejectActiveRequest = () => { if (activeRequest) void rejectRequest(activeRequest); };
-  const trustToggle = (scope: XianDappPolicyArgumentScope) => () => setTrustScope(trustScope === scope ? null : scope);
 
   return (
     <Screen>
@@ -436,104 +274,6 @@ export function AppsScreen() {
         onConfirm={() => { if (disconnecting) void disconnect(disconnecting); }}
       />
 
-      <AppDialog
-        visible={Boolean(activeProposal)}
-        title={`Connect ${activeProposal?.name ?? "app"}?`}
-        message="It will see your address and can ask you to sign. It cannot move funds without your approval."
-        onRequestClose={rejectActiveProposal}
-        actions={[
-          { title: "Reject", variant: "secondary", onPress: rejectActiveProposal, disabled: busy != null },
-          {
-            title: "Connect",
-            onPress: () => { if (activeProposal) void approveProposal(activeProposal); },
-            loading: activeProposal ? busy === `proposal-${activeProposal.id}` : false
-          }
-        ]}
-      >
-        {activeProposal ? (
-          <>
-            <VerificationNotice verification={activeProposal.verification} />
-            <Card>
-              {activeProposal.url && <Fact label="Site" value={activeProposal.url} />}
-              <Fact label="Networks" value={activeProposal.chains.join(", ")} mono />
-              <Fact label="May ask for" value={activeProposal.methods.join(", ")} mono />
-            </Card>
-          </>
-        ) : null}
-      </AppDialog>
-
-      <AppDialog
-        visible={Boolean(activeRequest) && !broadTrustRequest}
-        title="Approve request?"
-        message={activeRequest ? `${activeRequest.sessionName} asks for your signature.` : undefined}
-        onRequestClose={rejectActiveRequest}
-        actions={[
-          { title: "Reject", variant: "secondary", onPress: rejectActiveRequest, disabled: busy != null },
-          {
-            title: "Approve",
-            variant: "sign",
-            onPress: () => { if (activeRequest) void approveRequest(activeRequest); },
-            loading: activeRequest ? busy === `request-${activeRequest.id}` : false
-          }
-        ]}
-      >
-        {activeRequest ? (
-          <>
-            <VerificationNotice verification={activeRequest.verification} />
-            {activePayload?.revealed ? <Banner tone="danger">{HIDDEN_CHARACTERS_WARNING}</Banner> : null}
-            <Card>
-              <Fact label="Request" value={requestTitle(activeRequest)} mono />
-              <Fact label="Method" value={activeRequest.request.method} mono />
-              <Fact label="Network" value={activeRequest.chainId ?? "Active wallet network"} />
-              {activeRequest.chi !== undefined && <Fact label="Chi limit" value={String(activeRequest.chi ?? "Not estimated")} />}
-            </Card>
-            {activeRequest.chi != null && activeRequest.chiEstimate ? (
-              <UnusedChiBanner
-                supplied={Number(activeRequest.chi)}
-                estimate={activeRequest.chiEstimate}
-                chiRate={activeRequest.chiRate ?? null}
-              />
-            ) : null}
-            <Card title="What you sign">
-              <Txt kind="mono" tone="ink2">{activePayload?.text}</Txt>
-            </Card>
-            {activeRequest.trustSuggestion ? (
-              <Group title="Next time">
-                <ToggleRow
-                  title={activeRequest.trustSuggestion.label}
-                  note={activeRequest.trustSuggestion.description}
-                  on={trustScope === "exact"}
-                  onToggle={trustToggle("exact")}
-                />
-                <ToggleRow
-                  title={activeRequest.trustSuggestion.broadLabel}
-                  note={activeRequest.trustSuggestion.broadDescription}
-                  on={trustScope === "any"}
-                  onToggle={trustToggle("any")}
-                />
-              </Group>
-            ) : null}
-          </>
-        ) : null}
-      </AppDialog>
-
-      <AppDialog
-        visible={Boolean(broadTrustRequest)}
-        title="Enable broad auto-approval?"
-        message={broadTrustRequest?.trustSuggestion?.broadWarning}
-        onRequestClose={() => setBroadTrustRequest(null)}
-        actions={[
-          { title: "Cancel", variant: "secondary", onPress: () => setBroadTrustRequest(null), disabled: busy != null },
-          {
-            title: "Enable",
-            variant: "danger",
-            onPress: () => { if (broadTrustRequest) void approveRequest(broadTrustRequest, "any", { confirmedBroad: true }); },
-            loading: broadTrustRequest ? busy === `request-${broadTrustRequest.id}` : false
-          }
-        ]}
-      >
-        {broadTrustRequest?.trustSuggestion ? <Txt kind="title">{broadTrustRequest.trustSuggestion.broadLabel}</Txt> : null}
-      </AppDialog>
     </Screen>
   );
 }

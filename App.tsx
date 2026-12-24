@@ -9,6 +9,7 @@ import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import { createBottomTabNavigator } from "@react-navigation/bottom-tabs";
 import { initialWindowMetrics, SafeAreaProvider } from "react-native-safe-area-context";
 
+import { AppRequests } from "./src/components/AppRequests";
 import { watchWalletConnectLinks } from "./src/lib/walletconnect";
 import { WalletProvider, useWallet } from "./src/lib/wallet-context";
 import { AccountSwitcher } from "./src/components/AccountSwitcher";
@@ -77,8 +78,7 @@ function HomeTabs() {
         }}
       />
       <Tab.Screen name="Activity" component={ActivityScreen} options={{ tabBarIcon: tabIcon("clock") }} />
-      {/* Not lazy: its questions about connections and signatures have to come up on every page. */}
-      <Tab.Screen name="Apps" component={AppsScreen} options={{ tabBarIcon: tabIcon("grid"), lazy: false }} />
+      <Tab.Screen name="Apps" component={AppsScreen} options={{ tabBarIcon: tabIcon("grid") }} />
       <Tab.Screen name="Settings" component={SettingsScreen} options={{ tabBarIcon: tabIcon("settings") }} />
     </Tab.Navigator>
   );
@@ -87,6 +87,12 @@ function HomeTabs() {
 function ToastOverlay() {
   const { toast, clearToast } = useWallet();
   return toast && <Toast {...toast} onDismiss={clearToast} />;
+}
+
+/** Beside the pages, not in one: iOS shows no dialog that belongs to a page in the background. */
+function AppRequestsOverlay() {
+  const { state } = useWallet();
+  return !state.loading && state.hasWallet && state.unlocked ? <AppRequests /> : null;
 }
 
 function AppNavigator() {
@@ -169,6 +175,7 @@ export default function App() {
         <NavigationContainer theme={theme}>
           <StatusBar style="auto" />
           <AppNavigator />
+          <AppRequestsOverlay />
           <ToastOverlay />
         </NavigationContainer>
       </WalletProvider>

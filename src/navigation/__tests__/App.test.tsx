@@ -27,7 +27,8 @@ function mockScreen(name: string) {
 }
 jest.mock("../../screens/HomeScreen", () => ({ HomeScreen: mockScreen("home page") }));
 jest.mock("../../screens/ActivityScreen", () => ({ ActivityScreen: mockScreen("activity page") }));
-jest.mock("../../screens/AppsScreen", () => ({ AppsScreen: mockScreen("app requests") }));
+jest.mock("../../screens/AppsScreen", () => ({ AppsScreen: mockScreen("apps page") }));
+jest.mock("../../components/AppRequests", () => ({ AppRequests: mockScreen("app requests") }));
 jest.mock("../../screens/PrivatePaymentsScreen", () => ({ PrivatePaymentsScreen: () => null }));
 jest.mock("../../screens/LockScreen", () => ({ LockScreen: mockScreen("lock page") }));
 
@@ -38,7 +39,8 @@ it("asks about apps from any page as soon as the wallet is unlocked", async () =
   const app = await render(<App />);
 
   expect(app.getByText("home page")).toBeTruthy();
-  expect(app.queryByText("app requests", { includeHiddenElements: true })).toBeTruthy();
+  // On the page itself: iOS shows no dialog that belongs to a page in the background.
+  expect(app.getByText("app requests")).toBeTruthy();
   expect(app.queryByText("activity page", { includeHiddenElements: true })).toBeNull();
 });
 
@@ -48,5 +50,6 @@ it("notices a link from an app while the wallet is locked", async () => {
   const app = await render(<App />);
 
   expect(app.getByText("lock page")).toBeTruthy();
+  expect(app.queryByText("app requests")).toBeNull();
   expect(mockWatch).toHaveBeenCalledTimes(1);
 });

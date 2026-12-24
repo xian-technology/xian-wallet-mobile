@@ -1,0 +1,316 @@
+import React from "react";
+import { fireEvent, render, waitFor } from "@testing-library/react-native";
+import { beforeEach, describe, expect, it, jest } from "@jest/globals";
+
+const mockApproveWalletConnectRequest = jest.fn() as jest.Mock;
+const mockApproveProposal = jest.fn() as jest.Mock;
+const mockRejectProposal = jest.fn() as jest.Mock;
+const mockRejectRequest = jest.fn() as jest.Mock;
+const mockOpenLinks = jest.fn() as jest.Mock;
+const mockGetWalletConnectState = jest.fn() as jest.Mock;
+const mockRefresh = jest.fn(async () => undefined) as jest.Mock;
+const mockShowToast = jest.fn() as jest.Mock;
+
+jest.mock("../../lib/wallet-context", () => ({
+  useWallet: () => ({ refresh: mockRefresh, showToast: mockShowToast }),
+}));
+
+jest.mock("@xian-tech/provider", () => ({
+  parseXianDappAction: jest.fn(() => null),
+}), { virtual: true });
+
+jest.mock("../../lib/walletconnect", () => ({
+  approveWalletConnectProposal: (id: number) => mockApproveProposal(id),
+  approveWalletConnectRequest: (...args: unknown[]) => mockApproveWalletConnectRequest(...args),
+  getWalletConnectState: () => mockGetWalletConnectState(),
+  initializeWalletConnect: jest.fn(async () => undefined),
+  rejectWalletConnectProposal: (id: number) => mockRejectProposal(id),
+  rejectWalletConnectRequest: (id: number) => mockRejectRequest(id),
+  openWalletConnectLinks: (onError: (error: unknown) => void) => mockOpenLinks(onError),
+  subscribeWalletConnect: jest.fn(() => () => undefined),
+}));
+
+import { AppRequests } from "../AppRequests";
+
+const PROPOSAL = { id: 3, name: "Dapp", url: "https://app.example", chains: ["xian:xian-local"], methods: ["xian_sendCall"] };
+const REQUEST = { id: 12, topic: "topic-1", origin: "wc:topic-1", sessionName: "Dapp", request: { method: "xian_sendCall", params: [] } };
+
+function stateWith(partial: Record<string, unknown>) {
+  mockGetWalletConnectState.mockImplementation(() => ({
+    configured: true,
+    sessions: [],
+    proposals: [],
+    requests: [],
+    ...partial,
+  }));
+}
+
+describe("AppRequests", () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    stateWith({});
+    mockOpenLinks.mockReturnValue(() => undefined);
+    for (const answer of [mockApproveProposal, mockApproveWalletConnectRequest, mockRejectProposal, mockRejectRequest]) {
+      answer.mockImplementation(async () => undefined);
+    }
+  });
+
+  it("requires an in-app confirmation before broad auto-approval", async () => {
+    mockGetWalletConnectState.mockImplementation(() => ({
+      configured: true,
+      sessions: [],
+      proposals: [],
+      requests: [
+        {
+          id: 7,
+          topic: "topic-1",
+          origin: "wc:topic-1",
+          sessionName: "Swap dapp",
+          chainId: "xian-local",
+          request: { method: "xian_sendCall", params: [] },
+          trustSuggestion: {
+            label: "Auto-approve this exact currency.transfer",
+            description: "Repeat this request with the same arguments.",
+            broadLabel: "Auto-approve any currency.transfer",
+            broadDescription: "Allow changed arguments.",
+            broadWarning: "Broad auto-approval can move funds.",
+            exactScope: "exact",
+            broadScope: "any",
+          },
+        },
+      ],
+    }));
+
+    const screen = await render(<AppRequests />);
+    await waitFor(() =>
+      expect(screen.getByText("Auto-approve any currency.transfer")).toBeTruthy()
+    );
+
+    const switches = screen.getAllByRole("switch");
+    await fireEvent(switches[1], "valueChange", true);
+    await fireEvent.press(screen.getByText("Approve"));
+
+    expect(screen.getByText("Enable broad auto-approval?")).toBeTruthy();
+    expect(mockApproveWalletConnectRequest).not.toHaveBeenCalled();
+
+    // A no leads back to the request, not to a signature.
+    await fireEvent.press(screen.getByText("Cancel"));
+    expect(screen.queryByText("Enable broad auto-approval?")).toBeNull();
+    await fireEvent.press(screen.getByText("Approve"));
+    expect(mockApproveWalletConnectRequest).not.toHaveBeenCalled();
+
+    await fireEvent.press(screen.getByText("Enable"));
+
+    await waitFor(() =>
+      expect(mockApproveWalletConnectRequest).toHaveBeenCalledWith(7, {
+        trust: "any",
+      })
+    );
+  });
+
+  it.each([
+    [{ status: "scam", origin: "https://evil.example" }, "Known scam domain: https://evil.example. Do not connect."],
+    [{ status: "mismatch", origin: "https://evil.example" }, "Domain mismatch: this request came from https://evil.example, not the site the app claims to be."],
+    [{ status: "unverified" }, "Unverified domain: WalletConnect could not confirm which site this is."],
+    [{ status: "verified", origin: "https://app.example" }, "Verified domain: https://app.example"],
+  ])("shows the proposal domain check %j", async (verification, notice) => {
+    stateWith({
+      proposals: [{
+        id: 3,
+        name: "Dapp",
+        url: "https://app.example",
+        chains: ["xian:xian-local"],
+        methods: ["xian_sendCall"],
+        verification,
+      }],
+    });
+
+    const screen = await render(<AppRequests />);
+
+    await waitFor(() => expect(screen.getByText(notice)).toBeTruthy());
+  });
+
+  it("shows the request domain check, chi and revealed hidden characters", async () => {
+    stateWith({
+      requests: [{
+        id: 8,
+        topic: "topic-1",
+        origin: "wc:topic-1",
+        sessionName: "Swap dapp",
+        chainId: "xian-local",
+        chi: null,
+        verification: { status: "mismatch", origin: "https://evil.example" },
+        request: { method: "xian_signMessage", params: { message: "pay alice\u202Eecilab" } },
+      }],
+    });
+
+    const screen = await render(<AppRequests />);
+
+    await waitFor(() => expect(screen.getByText("Not estimated")).toBeTruthy());
+    expect(screen.getByText(/pay alice\[U\+202E\]ecilab/)).toBeTruthy();
+    expect(
+      screen.getByText("This request contains invisible or text-direction characters. They are shown as [U+XXXX] markers.")
+    ).toBeTruthy();
+    expect(
+      screen.getByText("Domain mismatch: this request came from https://evil.example, not the site the app claims to be.")
+    ).toBeTruthy();
+  });
+
+  it("shows the chi a transaction request will use", async () => {
+    stateWith({
+      requests: [{
+        id: 9,
+        topic: "topic-1",
+        origin: "wc:topic-1",
+        sessionName: "Swap dapp",
+        chainId: "xian-local",
+        chi: "777",
+        verification: { status: "verified", origin: "https://app.example" },
+        request: { method: "xian_sendCall", params: { intent: {} } },
+      }],
+    });
+
+    const screen = await render(<AppRequests />);
+
+    await waitFor(() => expect(screen.getByText("777")).toBeTruthy());
+    expect(screen.queryByText(/invisible or text-direction/)).toBeNull();
+  });
+
+  // Half of a limit's unused chi is charged: the in-app dialog says what the
+  // site's limit costs, without rewriting the site's request.
+  it("warns what a site's generous chi limit costs, without offering to change it", async () => {
+    stateWith({
+      requests: [{
+        id: 10,
+        topic: "topic-1",
+        origin: "wc:topic-1",
+        sessionName: "Swap dapp",
+        chainId: "xian-local",
+        chi: "50000",
+        chiEstimate: { estimated: 312, supply: 314 },
+        chiRate: 20,
+        verification: { status: "verified", origin: "https://app.example" },
+        request: { method: "xian_sendCall", params: { intent: {} } },
+      }],
+    });
+
+    const screen = await render(<AppRequests />);
+
+    await waitFor(() => expect(screen.getByText(/x what the call needs \(312 chi\)/)).toBeTruthy());
+    expect(screen.queryByText(/Use estimate/)).toBeNull();
+  });
+
+  it("connects an app after a yes and says so", async () => {
+    stateWith({ proposals: [PROPOSAL] });
+    const screen = await render(<AppRequests />);
+    await fireEvent.press(screen.getByText("Connect"));
+    await waitFor(() => expect(mockShowToast).toHaveBeenCalledWith("App connected.", "success"));
+    expect(mockApproveProposal).toHaveBeenCalledWith(3);
+    expect(mockRefresh).toHaveBeenCalled();
+  });
+
+  it("says why an app could not be connected", async () => {
+    stateWith({ proposals: [PROPOSAL] });
+    mockApproveProposal.mockImplementation(async () => { throw new Error("Proposal expired"); });
+    const screen = await render(<AppRequests />);
+    await fireEvent.press(screen.getByText("Connect"));
+    await waitFor(() => expect(mockShowToast).toHaveBeenCalledWith("Proposal expired", "danger"));
+  });
+
+  it("turns down a connection and a signature", async () => {
+    stateWith({ proposals: [PROPOSAL] });
+    const proposal = await render(<AppRequests />);
+    await fireEvent.press(proposal.getByText("Reject"));
+    await waitFor(() => expect(mockRejectProposal).toHaveBeenCalledWith(3));
+    await proposal.unmount();
+
+    stateWith({ requests: [REQUEST] });
+    const request = await render(<AppRequests />);
+    await fireEvent.press(request.getByText("Reject"));
+    await waitFor(() => expect(mockRejectRequest).toHaveBeenCalledWith(12));
+    expect(mockApproveProposal).not.toHaveBeenCalled();
+    expect(mockApproveWalletConnectRequest).not.toHaveBeenCalled();
+  });
+
+  it("says why a no could not be delivered", async () => {
+    stateWith({ proposals: [PROPOSAL] });
+    mockRejectProposal.mockImplementation(async () => { throw new Error("Relay is away"); });
+    const screen = await render(<AppRequests />);
+    await fireEvent.press(screen.getByText("Reject"));
+    await waitFor(() => expect(mockShowToast).toHaveBeenCalledWith("Relay is away", "danger"));
+  });
+
+  it("names the contract and function, and copes with a payload that is not JSON", async () => {
+    const { parseXianDappAction } = jest.requireMock<{ parseXianDappAction: jest.Mock }>("@xian-tech/provider");
+    parseXianDappAction.mockReturnValue({ contract: "con_dao", function: "vote" });
+    stateWith({ requests: [{ ...REQUEST, request: { method: "xian_sendCall", params: 5n } }] });
+    const screen = await render(<AppRequests />);
+    expect(screen.getByText("con_dao.vote")).toBeTruthy();
+    expect(screen.getByText("5")).toBeTruthy();
+    parseXianDappAction.mockReturnValue(null);
+  });
+
+  it("signs once without a rule, and says why it could not", async () => {
+    stateWith({ requests: [REQUEST] });
+    const screen = await render(<AppRequests />);
+    await fireEvent.press(screen.getByText("Approve"));
+    await waitFor(() => expect(mockShowToast).toHaveBeenCalledWith("Request approved.", "success"));
+    expect(mockApproveWalletConnectRequest).toHaveBeenCalledWith(12, { trust: undefined });
+
+    mockApproveWalletConnectRequest.mockImplementation(async () => { throw new Error("Node is away"); });
+    await fireEvent.press(screen.getByText("Approve"));
+    await waitFor(() => expect(mockShowToast).toHaveBeenCalledWith("Node is away", "danger"));
+  });
+
+  it("opens links from apps and shows why one failed", async () => {
+    await render(<AppRequests />);
+    const onError = mockOpenLinks.mock.calls[0][0] as (error: unknown) => void;
+    onError(new Error("This link has expired."));
+    expect(mockShowToast).toHaveBeenCalledWith("This link has expired.", "danger");
+  });
+
+  const SUGGESTION = {
+    label: "This exact vote", description: "Same arguments.", broadLabel: "Any vote", broadDescription: "Changed arguments.",
+    broadWarning: "Can move funds.", exactScope: "exact", broadScope: "any",
+  };
+  const FIRST = { ...REQUEST, id: 20, trustSuggestion: SUGGESTION };
+  const NEXT = { ...REQUEST, id: 21, trustSuggestion: SUGGESTION };
+  const on = (screen: Awaited<ReturnType<typeof render>>) => screen.getAllByRole("switch").map((entry) => entry.props.value);
+
+  it.each([[0, "Approve", "exact"], [1, "Enable", "any"]])("does not carry rule %s over to the next request", async (index, yes, trust) => {
+    stateWith({ requests: [FIRST, NEXT] });
+    mockApproveWalletConnectRequest.mockImplementation(async () => stateWith({ requests: [NEXT] }));
+    const screen = await render(<AppRequests />);
+    await fireEvent(screen.getAllByRole("switch")[index], "valueChange", true);
+    expect(on(screen)).toEqual([index === 0, index === 1]);
+    await fireEvent.press(screen.getByText("Approve"));
+    if (yes === "Enable") {
+      expect(screen.queryByText("Approve request?")).toBeNull();
+      await fireEvent.press(screen.getByText("Enable"));
+    }
+    await waitFor(() => expect(mockApproveWalletConnectRequest).toHaveBeenCalledWith(20, { trust }));
+
+    await waitFor(() => expect(on(screen)).toEqual([false, false]));
+    expect(screen.queryByText("Enable broad auto-approval?")).toBeNull();
+    await fireEvent.press(screen.getByText("Approve"));
+    await waitFor(() => expect(mockApproveWalletConnectRequest).toHaveBeenLastCalledWith(21, { trust: undefined }));
+  });
+
+  it("takes a rule back when it is switched off again", async () => {
+    stateWith({ requests: [FIRST] });
+    const screen = await render(<AppRequests />);
+    await fireEvent(screen.getAllByRole("switch")[0], "valueChange", true);
+    await fireEvent(screen.getAllByRole("switch")[0], "valueChange", false);
+    expect(on(screen)).toEqual([false, false]);
+  });
+
+  it("takes one answer only", async () => {
+    stateWith({ proposals: [PROPOSAL] });
+    mockApproveProposal.mockImplementation(() => new Promise(() => undefined));
+    const screen = await render(<AppRequests />);
+    await fireEvent.press(screen.getByText("Connect"));
+    await fireEvent.press(screen.getByText("Reject"));
+    expect(mockApproveProposal).toHaveBeenCalledTimes(1);
+    expect(mockRejectProposal).not.toHaveBeenCalled();
+  });
+});
