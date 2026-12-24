@@ -134,6 +134,8 @@ jest.mock("@xian-tech/client", () => ({
   isValidEd25519Key: (value: string) => /^[0-9a-f]{64}$/.test(value),
 }));
 
+import { DEFAULT_PREFERENCES, savePreferences, type AutoLockMinutes } from "../preferences";
+
 const { __mockStore: mockStore } = jest.requireMock("../storage") as {
   __mockStore: {
     loadState: jest.Mock;
@@ -325,6 +327,28 @@ describe("wallet-controller", () => {
       expect(mockStoredSession!.expiresAt).toBe(expiresAt + 4 * 60_000);
     } finally {
       clock.mockRestore();
+    }
+  });
+
+  it.each([
+    [15, (now: number) => now + 15 * 60_000],
+    [null, () => Number.MAX_SAFE_INTEGER],
+    // Not one of the choices: a damaged setting must not keep the wallet open.
+    [1e9, (now: number) => now + 5 * 60_000]
+  ])("locks after the time that is set: %s", async (autoLockMinutes, expected) => {
+    await savePreferences({ ...DEFAULT_PREFERENCES, autoLockMinutes: autoLockMinutes as AutoLockMinutes });
+    const now = Date.now();
+    const clock = jest.spyOn(Date, "now").mockReturnValue(now);
+    try {
+      const controller = createWalletController();
+      await controller.createWallet({ password: "secret123", privateKey: VALID_PRIVATE_KEY });
+      expect(mockStoredSession!.expiresAt).toBe(expected(now));
+      await expect(extendUnlockedSession()).resolves.toBe(expected(now));
+      await controller.lock();
+      await expect(controller.isUnlocked()).resolves.toBe(false);
+    } finally {
+      clock.mockRestore();
+      await savePreferences(DEFAULT_PREFERENCES);
     }
   });
 

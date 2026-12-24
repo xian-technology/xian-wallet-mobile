@@ -33,6 +33,8 @@ import {
 } from "./wallet-backup";
 import { assertRpcTransportAllowed, requireConfiguredChain, rpcOptionsForState } from "./network-security";
 import { OperationQueue } from "./operation-queue";
+import { loadPreferences } from "./preferences";
+import { sessionExpiry } from "./session-expiry";
 import { WALLET_KDF_ITERATIONS, assertWalletKdfIterations } from "./wallet-kdf";
 
 const ENCODER = new TextEncoder();
@@ -43,7 +45,6 @@ const INVALID_PHRASE = "This is not a recovery phrase. Check every word and thei
 const WALLET_STATE_KDF_ALGORITHM = "PBKDF2-SHA256";
 const WALLET_STATE_KDF_VERSION = 1;
 const WALLET_STATE_KDF_SALT_BYTES = 16;
-const SESSION_TIMEOUT_MS = 5 * 60 * 1000;
 
 const store = createMobileStore();
 
@@ -416,9 +417,10 @@ export async function loadUnlockedWalletMaterial(): Promise<UnlockedWalletMateri
 export async function extendUnlockedSession(): Promise<number | null> {
   const generation = sessionGeneration;
   return sessionOperations.run(async () => {
+    const prefs = await loadPreferences();
     const session = await store.loadUnlockedSession();
     if (generation !== sessionGeneration || !sessionIsLive(session)) return null;
-    const expiresAt = Date.now() + SESSION_TIMEOUT_MS;
+    const expiresAt = sessionExpiry(prefs, Date.now());
     await store.saveUnlockedSession({ ...session, expiresAt });
     return expiresAt;
   });
@@ -444,12 +446,13 @@ export function createWalletController() {
       unlockedPrivateKey === privateKey &&
       unlockedSessionKey === sessionKey;
     await sessionOperations.run(async () => {
+      const prefs = await loadPreferences();
       if (!isCurrent()) throw new Error("wallet locked or changed during session save");
       await store.saveUnlockedSession({
         version: 2,
         publicKey,
         sessionKey,
-        expiresAt: Date.now() + SESSION_TIMEOUT_MS
+        expiresAt: sessionExpiry(prefs, Date.now())
       });
       if (!isCurrent()) {
         await store.clearUnlockedSession();

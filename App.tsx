@@ -31,6 +31,7 @@ import { ActivityScreen } from "./src/screens/ActivityScreen";
 import { SettingsScreen } from "./src/screens/SettingsScreen";
 import { AccountsScreen } from "./src/screens/settings/AccountsScreen";
 import { AppearanceScreen } from "./src/screens/settings/AppearanceScreen";
+import { AutoLockScreen } from "./src/screens/settings/AutoLockScreen";
 import { BackupScreen } from "./src/screens/settings/BackupScreen";
 import { ContactsScreen } from "./src/screens/settings/ContactsScreen";
 import { NamesScreen } from "./src/screens/names/NamesScreen";
@@ -138,6 +139,7 @@ function AppNavigator() {
         options={({ route }) => ({ title: route.params?.id ? "Edit network" : "Add network" })}
       />
       <Stack.Screen name="Appearance" component={AppearanceScreen} />
+      <Stack.Screen name="AutoLock" component={AutoLockScreen} options={{ title: "Auto-lock" }} />
       <Stack.Screen name="RemoveWallet" component={RemoveWalletScreen} options={{ title: "Remove wallet" }} />
     </Stack.Navigator>
   );

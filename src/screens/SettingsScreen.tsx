@@ -12,6 +12,7 @@ import { useTask } from "../lib/use-task";
 import { useWallet } from "../lib/wallet-context";
 import type { HomeTabScreenProps } from "../navigation/types";
 import { THEME_LABELS } from "./settings/AppearanceScreen";
+import { autoLockLabel } from "./settings/AutoLockScreen";
 
 const DOCS_URL = "https://docs.xian.technology/tools/xian-wallet-mobile";
 
@@ -99,7 +100,7 @@ export function SettingsScreen({ navigation }: HomeTabScreenProps<"Settings">) {
       </Group>
       <Group title="Security">
         <BiometricRow />
-        <Row title="Auto-lock" icon="clock" value="After 5 minutes" />
+        <Row title="Auto-lock" icon="clock" value={autoLockLabel(prefs.autoLockMinutes)} leads="in" onPress={() => navigation.navigate("AutoLock")} />
         <Row title="Hybrid account keys" icon="lock" leads="in" onPress={() => navigation.navigate("HybridKeys")} />
       </Group>
       <Group title="Network">

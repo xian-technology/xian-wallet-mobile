@@ -6,6 +6,7 @@ import * as Picker from "expo-document-picker";
 import { SettingsScreen } from "../../SettingsScreen";
 import { AccountsScreen } from "../AccountsScreen";
 import { AppearanceScreen } from "../AppearanceScreen";
+import { AutoLockScreen } from "../AutoLockScreen";
 import { BackupScreen } from "../BackupScreen";
 import { ContactsScreen } from "../ContactsScreen";
 import { NetworkFormScreen, NetworksScreen } from "../NetworksScreen";
@@ -48,6 +49,7 @@ const controller = {
 };
 const refresh = jest.fn(async () => undefined);
 const updatePrefs = jest.fn(async () => undefined);
+const setAutoLock = jest.fn(async () => undefined);
 const setContacts = jest.fn(async () => undefined);
 const showToast = jest.fn();
 const navigation = { navigate: jest.fn(), goBack: mockGoBack, replace: jest.fn() };
@@ -61,8 +63,8 @@ function wallet(state: object = {}, prefs: object = {}) {
       networkPresets: [local, team], activeNetworkId: "local", activeNetworkName: "Local node",
       dashboardUrl: "http://127.0.0.1:8080/", ...state
     },
-    prefs: { theme: "system", phraseUnsaved: false, quickActionsPosition: "top", hideQuickActionLabels: false, ...prefs },
-    controller, refresh, updatePrefs, setContacts, showToast
+    prefs: { theme: "system", phraseUnsaved: false, quickActionsPosition: "top", hideQuickActionLabels: false, autoLockMinutes: 5, ...prefs },
+    controller, refresh, updatePrefs, setAutoLock, setContacts, showToast
   });
 }
 
@@ -75,7 +77,7 @@ beforeEach(() => {
 describe("the settings root", () => {
   it.each([
     ["Accounts", "Accounts"], ["Names", "Names"], ["Contacts", "Contacts"], ["Recovery phrase", "RecoveryPhrase"], ["Private key", "PrivateKey"],
-    ["Encrypted backup", "Backup"], ["Hybrid account keys", "HybridKeys"], ["Networks", "Networks"], ["Appearance", "Appearance"],
+    ["Encrypted backup", "Backup"], ["Hybrid account keys", "HybridKeys"], ["Networks", "Networks"], ["Appearance", "Appearance"], ["Auto-lock", "AutoLock"],
     ["Remove wallet", "RemoveWallet"]
   ])("leads from %s to its own page", async (row, page) => {
     const screen = await render(<SettingsScreen navigation={nav} route={route()} />);
@@ -86,7 +88,7 @@ describe("the settings root", () => {
   it("shows what is set beside each row", async () => {
     wallet({}, { theme: "dark", phraseUnsaved: true });
     const screen = await render(<SettingsScreen navigation={nav} route={route()} />);
-    for (const value of ["2", "Local node", "Dark", "Not saved yet"]) {
+    for (const value of ["2", "Local node", "Dark", "Not saved yet", "After 5 minutes"]) {
       expect(screen.getByText(value)).toBeTruthy();
     }
   });
@@ -320,6 +322,17 @@ it("changes the look at once", async () => {
   await fireEvent(screen.getByLabelText("Actions at the bottom"), "valueChange", true);
   await fireEvent(screen.getByLabelText("Action labels"), "valueChange", false);
   expect(updatePrefs.mock.calls).toEqual([[{ theme: "dark" }], [{ quickActionsPosition: "bottom" }], [{ hideQuickActionLabels: true }]]);
+});
+
+it("sets when the wallet locks itself, and says what never means", async () => {
+  const screen = await render(<AutoLockScreen />);
+  await fireEvent.press(screen.getByText("After 1 hour"));
+  await fireEvent.press(screen.getByText("Never"));
+  expect(setAutoLock.mock.calls).toEqual([[60], [null]]);
+  expect(screen.queryByText(/anyone who can open your phone/i)).toBeNull();
+  wallet({}, { autoLockMinutes: null });
+  await screen.rerender(<AutoLockScreen />);
+  expect(screen.getByText(/anyone who can open your phone/i)).toBeTruthy();
 });
 
 it("reminds of an unsaved phrase before the wallet is removed", async () => {

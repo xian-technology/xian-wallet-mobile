@@ -22,6 +22,8 @@ if (typeof globalThis.btoa !== "function") {
   globalThis.btoa = (value: string) => Buffer.from(value, "binary").toString("base64");
 }
 
+jest.mock("@react-native-async-storage/async-storage", () => require("@react-native-async-storage/async-storage/jest"));
+
 jest.mock("expo-clipboard", () => ({
   setStringAsync: jest.fn(async () => undefined)
 }));

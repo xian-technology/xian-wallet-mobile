@@ -19,7 +19,8 @@ jest.mock("../storage", () => ({
 jest.mock("../asset-icons", () => ({ loadMissingAssetIcons: async (state: unknown) => state }));
 jest.mock("../network-client", () => ({ rpcClientForState: ({ rpcUrl }: { rpcUrl: string }) => mockNodes[rpcUrl] }));
 
-jest.mock("../preferences", () => ({ DEFAULT_PREFERENCES: {}, loadPreferences: async () => ({}) }));
+const mockSavePreferences = jest.fn(async (_: object) => undefined);
+jest.mock("../preferences", () => ({ DEFAULT_PREFERENCES: {}, loadPreferences: async () => ({}), savePreferences: (prefs: object) => mockSavePreferences(prefs) }));
 
 let mockWallet: unknown = null;
 /** Each node's answers, given when the test says so. */
@@ -62,6 +63,27 @@ it("does not open a locked wallet at a touch", async () => {
   mockExtend.mockResolvedValueOnce(null);
   await fireEvent(screen.getByText("locked"), "touchStart");
   await wait(0);
+  expect(screen.getByText("locked")).toBeTruthy();
+});
+
+it("follows a new auto-lock time at once, also a shorter one and none", async () => {
+  const screen = await render(<WalletProvider><Page /></WalletProvider>);
+  await wait(0);
+  mockExtend.mockImplementationOnce(async () => {
+    // The time counts from the stored setting.
+    expect(mockSavePreferences).toHaveBeenLastCalledWith({ autoLockMinutes: null });
+    return Number.MAX_SAFE_INTEGER;
+  });
+  await act(() => wallet.setAutoLock(null));
+  expect(wallet.prefs.autoLockMinutes).toBeNull();
+  await wait(40 * 24 * 60 * 60_000);
+  expect(screen.getByText("open")).toBeTruthy();
+
+  mockExtend.mockImplementationOnce(async () => Date.now() + 60_000);
+  await act(() => wallet.setAutoLock(1));
+  await wait(59_999);
+  expect(screen.getByText("open")).toBeTruthy();
+  await wait(1);
   expect(screen.getByText("locked")).toBeTruthy();
 });
 

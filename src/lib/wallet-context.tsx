@@ -21,7 +21,7 @@ import {
 } from "./storage";
 import { createWalletController, extendUnlockedSession, loadUnlockedWalletMaterial } from "./wallet-controller";
 import { XianRpcClient } from "./rpc-client";
-import { DEFAULT_PREFERENCES, loadPreferences, savePreferences, type Preferences } from "./preferences";
+import { DEFAULT_PREFERENCES, loadPreferences, savePreferences, type AutoLockMinutes, type Preferences } from "./preferences";
 import { applyTheme } from "../theme";
 import {
   activityNetworkKey,
@@ -111,7 +111,8 @@ export interface WalletContextValue {
   showToast: (message: string, tone?: ToastTone, options?: ToastOptions) => void;
   clearToast: () => void;
   prefs: Preferences;
-  updatePrefs: (update: Partial<Preferences>) => Promise<void>;
+  updatePrefs: (update: Partial<Omit<Preferences, "autoLockMinutes">>) => Promise<void>;
+  setAutoLock: (autoLockMinutes: AutoLockMinutes) => Promise<void>;
   activityRefreshRequest: ActivityRefreshRequest | null;
   notifyActivityChanged: (tx?: SubmittedActivityTx) => void;
 }
@@ -158,10 +159,19 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     if (toastTimer.current) clearTimeout(toastTimer.current);
   }, []);
 
-  const updatePrefs = useCallback(async (update: Partial<Preferences>) => {
+  const updatePrefs = useCallback(async (update: Partial<Omit<Preferences, "autoLockMinutes">>) => {
     const next = { ...prefs, ...update };
     setPrefs(next);
     await savePreferences(next);
+  }, [prefs]);
+
+  // The session takes its time from the stored setting, and is watched anew once the setting changes here.
+  const setAutoLock = useCallback(async (autoLockMinutes: AutoLockMinutes) => {
+    const next = { ...prefs, autoLockMinutes };
+    await savePreferences(next);
+    const expiresAt = await extendUnlockedSession();
+    if (expiresAt) sessionDeadline.current = expiresAt;
+    setPrefs(next);
   }, [prefs]);
 
   useEffect(() => applyTheme(prefs.theme), [prefs.theme]);
@@ -271,7 +281,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!state.unlocked) return;
     return observeSessionExpiry(sessionDeadline, () => setState((prev) => ({ ...prev, unlocked: false })));
-  }, [state.unlocked]);
+  }, [state.unlocked, prefs.autoLockMinutes]);
 
   const [noteUse] = useState(() => onUse(() => {
     void extendUnlockedSession().then((expiresAt) => {
@@ -308,6 +318,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
         clearToast,
         prefs,
         updatePrefs,
+        setAutoLock,
         activityRefreshRequest,
         notifyActivityChanged,
       }}
