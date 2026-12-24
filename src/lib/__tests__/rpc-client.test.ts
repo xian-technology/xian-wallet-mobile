@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals
 const mockGetChainId = jest.fn() as jest.Mock;
 const mockGetTokenMetadata = jest.fn() as jest.Mock;
 const mockGetBalance = jest.fn() as jest.Mock;
+const mockGetTokenBalances = jest.fn() as jest.Mock;
 const mockGetContractMethods = jest.fn() as jest.Mock;
 const mockGetState = jest.fn() as jest.Mock;
 const mockCall = jest.fn() as jest.Mock;
@@ -27,6 +28,7 @@ jest.mock("@xian-tech/client", () => ({
     getChainId = mockGetChainId;
     getTokenMetadata = mockGetTokenMetadata;
     getBalance = mockGetBalance;
+    getTokenBalances = mockGetTokenBalances;
     getContractMethods = mockGetContractMethods;
     getState = mockGetState;
     call = mockCall;
@@ -427,14 +429,35 @@ describe("XianRpcClient", () => {
     });
   });
 
-  it("treats empty transaction-history RPC responses as empty activity", async () => {
+  it("reads every page of the tokens an address holds", async () => {
+    const token = (contract: string) => ({ contract, symbol: contract, name: null, balance: "1" });
+    const page = Array.from({ length: 200 }, (_, index) => token(`con_${index}`));
+    mockGetTokenBalances
+      .mockImplementationOnce(async () => ({ items: page, total: 201 }))
+      .mockImplementationOnce(async () => ({ items: [token("con_last")], total: 201 }));
+    const client = new XianRpcClient("http://127.0.0.1:26657");
+    const held = await client.getTokenBalances("addr");
+    expect(held).toHaveLength(201);
+    expect(held.at(-1)?.contract).toBe("con_last");
+    expect(mockGetTokenBalances.mock.calls).toEqual([
+      ["addr", { limit: 200, offset: 0 }],
+      ["addr", { limit: 200, offset: 200 }]
+    ]);
+  });
+
+  it("stops when a node promises more tokens than it sends", async () => {
+    mockGetTokenBalances.mockImplementation(async () => ({ items: [], total: 5 }));
+    await expect(new XianRpcClient("http://127.0.0.1:26657").getTokenBalances("addr")).resolves.toEqual([]);
+  });
+
+  it("says when a node keeps no transaction history, instead of showing none", async () => {
     global.fetch = jest.fn(async () => ({
       ok: true,
-      text: async () => "",
+      text: async () => JSON.stringify({ result: { response: { code: 1, log: "Unknown query path: txs_by_sender", value: "AA==" } } }),
     })) as unknown as typeof fetch;
 
     const client = new XianRpcClient("http://127.0.0.1:26657");
-    await expect(client.getTransactionHistory("addr")).resolves.toEqual([]);
+    await expect(client.getTransactionHistory("addr")).rejects.toThrow("no transaction history");
   });
 
   it("keeps the canonical tx_hash from indexed transaction history", async () => {
@@ -463,14 +486,14 @@ describe("XianRpcClient", () => {
     await expect(client.getTransactionHistory("addr")).resolves.toEqual([indexedTx]);
   });
 
-  it("treats malformed transaction-history RPC responses as empty activity", async () => {
+  it("does not take a malformed transaction history for an empty one", async () => {
     global.fetch = jest.fn(async () => ({
       ok: true,
       text: async () => "not json",
     })) as unknown as typeof fetch;
 
     const client = new XianRpcClient("http://127.0.0.1:26657");
-    await expect(client.getTransactionHistory("addr")).resolves.toEqual([]);
+    await expect(client.getTransactionHistory("addr")).rejects.toThrow("no transaction history");
   });
 
   it("builds transaction-history queries from bracketed IPv6 loopback RPC URLs", async () => {
@@ -480,7 +503,7 @@ describe("XianRpcClient", () => {
     })) as unknown as typeof fetch;
 
     const client = new XianRpcClient("http://[::1]:26657");
-    await expect(client.getTransactionHistory("addr")).resolves.toEqual([]);
+    await expect(client.getTransactionHistory("addr")).rejects.toThrow("no transaction history");
     expect(global.fetch).toHaveBeenCalledWith(
       expect.stringMatching(/^http:\/\/\[::1\]:26657\/abci_query\?path=/),
       { method: "POST" }

@@ -1,5 +1,4 @@
 import React, { useEffect, useRef, useState } from "react";
-import { RefreshControl } from "react-native";
 import { usePreventRemove } from "@react-navigation/native";
 import { ownedPictures, type NftPicture } from "@xian-tech/client";
 import { Button } from "../../components/Button";
@@ -83,13 +82,9 @@ const ownedName = ({ names }: NamesFlow, text: string) => names.owned?.names.fin
 function ListStep({ flow, busy }: Omit<StepProps<"list">, "step">) {
   const { account, names, wallet, go } = flow;
   const colors = useColors();
-  const [refreshing, setRefreshing] = useState(false);
-  const refresh = async () => {
-    setRefreshing(true);
-    await Promise.all([names.reload(), wallet.refreshBalances()]).finally(() => setRefreshing(false));
-  };
+  const refresh = () => Promise.all([names.reload(), wallet.refreshBalances()]);
   return (
-    <Screen refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={colors.muted} colors={[colors.ink]} progressBackgroundColor={colors.raised} />}>
+    <Screen onRefresh={refresh}>
       <NameList
         account={account}
         offer={names.offer}

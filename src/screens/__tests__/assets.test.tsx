@@ -1,5 +1,5 @@
 import React from "react";
-import { fireEvent, render, waitFor } from "@testing-library/react-native";
+import { act, fireEvent, render, waitFor } from "@testing-library/react-native";
 import { AccountSwitcher } from "../../components/AccountSwitcher";
 import { HomeScreen } from "../HomeScreen";
 import { ManageAssetsScreen } from "../ManageAssetsScreen";
@@ -30,7 +30,9 @@ const alice = { index: 0, publicKey: "a".repeat(64), name: "Alice" };
 const bob = { index: 1, publicKey: "b".repeat(64), name: "Bob" };
 const xian = { contract: "currency", name: "Xian", symbol: "XIAN", decimals: 8 };
 const rose = { contract: "con_rose", name: "Rose", symbol: "RSE", decimals: 2, order: 1 };
-const rpc = { getTokenMetadata: jest.fn() };
+const rpc = { getTokenMetadata: jest.fn(), getTokenBalances: jest.fn() };
+const mockSuccessTap = jest.fn();
+jest.mock("../../lib/haptics", () => ({ ...jest.requireActual("../../lib/haptics"), successTap: () => mockSuccessTap() }));
 const refresh = jest.fn(async () => undefined);
 const refreshBalances = jest.fn(async () => undefined);
 const showToast = jest.fn();
@@ -56,6 +58,7 @@ const savedState = () => mockUpdateWalletState.mock.calls.at(-1)![0](stored);
 beforeEach(() => {
   jest.clearAllMocks();
   mockLoadDexAvailability.mockResolvedValue(null);
+  rpc.getTokenBalances.mockResolvedValue([]);
   mockLoadDexSnapshot.mockResolvedValue({ available: false, reason: "No DEX here." });
   wallet();
 });
@@ -190,4 +193,70 @@ it("changes the account from the header", async () => {
   await fireEvent.press(screen.getByText("Bob"));
   await waitFor(() => expect(switchAccount).toHaveBeenCalledWith(1));
   await waitFor(() => expect(screen.queryByText("Manage accounts")).toBeNull());
+});
+
+describe("tokens the user owns but has not listed", () => {
+  const held = (contract: string, symbol: string, balance = "9.96") => ({ contract, symbol, name: `${symbol} token`, balance });
+  const home = () => render(<HomeScreen navigation={navigation} route={{} as never} />);
+
+  it("shows them on Home with their balance, and lists one at a tap", async () => {
+    rpc.getTokenBalances.mockResolvedValue([held("currency", "XIAN"), held("con_rose", "RSE"), held("con_xdt", "XDT")]);
+    rpc.getTokenMetadata.mockResolvedValue({ name: "XDT token", symbol: "XDT", logoUrl: null, logoSvg: null });
+    const screen = await home();
+    expect(await screen.findByText("Found on your address")).toBeTruthy();
+    expect(rpc.getTokenBalances).toHaveBeenCalledWith(alice.publicKey);
+    expect(screen.getByText("XDT token · con_xdt")).toBeTruthy();
+    expect(screen.getByText("9.96")).toBeTruthy();
+    expect(screen.getAllByText("RSE")).toHaveLength(1);
+    expect(screen.getByText(/Anyone can send you a token with any name/)).toBeTruthy();
+
+    await fireEvent.press(screen.getByLabelText("Add XDT, con_xdt"));
+    await waitFor(() => expect(mockUpdateWalletState).toHaveBeenCalled());
+    expect(savedState().watchedAssets.at(-1)).toMatchObject({ contract: "con_xdt", symbol: "XDT" });
+  });
+
+  it("looks again when the balances were refreshed", async () => {
+    const screen = await home();
+    await waitFor(() => expect(rpc.getTokenBalances).toHaveBeenCalledTimes(1));
+    expect(screen.queryByText("Found on your address")).toBeNull();
+    rpc.getTokenBalances.mockResolvedValue([held("con_xdt", "XDT")]);
+    wallet({ assetBalances: { currency: "1224.5" } });
+    await screen.rerender(<HomeScreen navigation={navigation} route={{} as never} />);
+    expect(await screen.findByText("Found on your address")).toBeTruthy();
+  });
+
+  it("does not let many tokens fill Home: the rest is under Manage", async () => {
+    rpc.getTokenBalances.mockResolvedValue(["ONE", "TWO", "THREE", "FOUR", "FIVE"].map((name) => held(`con_${name}`, name)));
+    const screen = await home();
+    expect(await screen.findByText("THREE")).toBeTruthy();
+    expect(screen.queryByText("FOUR")).toBeNull();
+    await fireEvent.press(screen.getByText("2 more"));
+    expect(mockNavigate).toHaveBeenLastCalledWith("ManageAssets");
+    const manage = await render(<ManageAssetsScreen />);
+    expect(await manage.findByText("FIVE")).toBeTruthy();
+  });
+
+  it("shows nothing of another account while its own tokens load, or when they cannot be read", async () => {
+    rpc.getTokenBalances.mockResolvedValue([held("con_xdt", "XDT")]);
+    const screen = await home();
+    expect(await screen.findByText("XDT")).toBeTruthy();
+    rpc.getTokenBalances.mockRejectedValue(new Error("Offline"));
+    wallet({ publicKey: bob.publicKey });
+    await screen.rerender(<HomeScreen navigation={navigation} route={{} as never} />);
+    expect(screen.queryByText("XDT")).toBeNull();
+  });
+});
+
+it("vibrates once Home has finished refreshing, not before", async () => {
+  let finish = () => undefined as void;
+  refreshBalances.mockImplementationOnce(() => new Promise((resolve) => { finish = () => resolve(undefined); }));
+  const screen = await render(<HomeScreen navigation={navigation} route={{} as never} />);
+  const control = () => screen.container.queryAll(({ props }) => props.refreshControl != null)[0]!.props.refreshControl.props;
+  let pulled: Promise<void>;
+  await act(async () => { pulled = control().onRefresh(); });
+  expect(control().refreshing).toBe(true);
+  expect(mockSuccessTap).not.toHaveBeenCalled();
+  await act(async () => { finish(); await pulled; });
+  expect(control().refreshing).toBe(false);
+  expect(mockSuccessTap).toHaveBeenCalledTimes(1);
 });

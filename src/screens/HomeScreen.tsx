@@ -1,9 +1,10 @@
-import React, { useState } from "react";
-import { Pressable, RefreshControl, View } from "react-native";
+import React from "react";
+import { Pressable, View } from "react-native";
 import { AddressChip } from "../components/Address";
 import { Amount } from "../components/Amount";
 import { Empty } from "../components/Banner";
 import { TextButton } from "../components/Button";
+import { FoundTokens } from "../components/FoundTokens";
 import { Icon, type IconName } from "../components/Icon";
 import { Enter } from "../components/motion";
 import { Group, Row, RowIcon } from "../components/Row";
@@ -75,7 +76,6 @@ export function HomeScreen({ navigation }: HomeTabScreenProps<"Home">) {
   const styles = useStyles();
   const dex = useDexAvailability();
   const { fiat, currency, toggle: toggleFiat } = useFiatBalance();
-  const [refreshing, setRefreshing] = useState(false);
 
   const assets = visibleAssetsForActiveNetwork(state);
   const native = state.watchedAssets.find((asset) => asset.contract === NATIVE);
@@ -89,13 +89,8 @@ export function HomeScreen({ navigation }: HomeTabScreenProps<"Home">) {
   const leftOut = [hidden > 0 && `${hidden} hidden`, missing > 0 && `${missing} not on this network`].filter(Boolean).join(", ");
 
   const reload = async () => {
-    setRefreshing(true);
-    try {
-      await refresh();
-      await Promise.all([refreshBalances(), dex.recheck(), checkNetwork()]);
-    } finally {
-      setRefreshing(false);
-    }
+    await refresh();
+    await Promise.all([refreshBalances(), dex.recheck(), checkNetwork()]);
   };
 
   const hide = async (contract: string) => {
@@ -126,7 +121,7 @@ export function HomeScreen({ navigation }: HomeTabScreenProps<"Home">) {
   return (
     <Screen
       footer={actionsAtBottom ? actions : undefined}
-      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={reload} tintColor={colors.muted} colors={[colors.ink]} progressBackgroundColor={colors.raised} />}
+      onRefresh={reload}
     >
       <View style={styles.hero}>
         <Watermark size={250} style={styles.watermark} />
@@ -201,6 +196,7 @@ export function HomeScreen({ navigation }: HomeTabScreenProps<"Home">) {
           );
         })}
       </Group>
+      <FoundTokens limit={3} onMore={() => navigation.navigate("ManageAssets")} />
       {leftOut !== "" && <Txt kind="note" tone="muted" center>{leftOut}</Txt>}
     </Screen>
   );

@@ -17,7 +17,8 @@ import {
   type SimulateRequest,
   type TransactionReceipt,
   type TransactionSubmission,
-  XianClient
+  XianClient,
+  type XianTokenBalance
 } from "@xian-tech/client";
 import type {
   BroadcastMode,
@@ -224,7 +225,8 @@ export class XianRpcClient {
       const items = (result as { items: unknown }).items;
       return Array.isArray(items) ? (items as TxHistoryRecord[]) : [];
     }
-    return [];
+    // An account without transactions gets an empty list; a node without an index says something else.
+    throw new Error("The node has no transaction history");
   }
 
   async getChainId(): Promise<string> {
@@ -239,6 +241,17 @@ export class XianRpcClient {
       return rate != null ? Number(rate) : null;
     } catch {
       return null;
+    }
+  }
+
+  /** Every token the address holds, as the node's index lists them; none on a node without an index. */
+  async getTokenBalances(address: string): Promise<XianTokenBalance[]> {
+    this.assertTransportAllowed();
+    const held: XianTokenBalance[] = [];
+    for (;;) {
+      const { items, total } = await this.client.getTokenBalances(address, { limit: 200, offset: held.length });
+      held.push(...items);
+      if (items.length === 0 || held.length >= total) return held;
     }
   }
 

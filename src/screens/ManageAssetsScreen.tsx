@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { View } from "react-native";
 import { AppDialog } from "../components/AppDialog";
 import { Button } from "../components/Button";
+import { FoundTokens } from "../components/FoundTokens";
 import { CODE_INPUT, Input } from "../components/Input";
 import { moved, ReorderList } from "../components/ReorderList";
 import { Row } from "../components/Row";
@@ -84,6 +85,7 @@ export function ManageAssetsScreen() {
         </View>
         <Button title="Add" variant="secondary" loading={track.busy} disabled={!contract.trim()} onPress={() => void addToken()} />
       </View>
+      <FoundTokens />
       <View style={styles.list}>
         <ReorderList
           items={assets}

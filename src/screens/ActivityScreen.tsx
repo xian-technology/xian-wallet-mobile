@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { Linking, RefreshControl } from "react-native";
+import { Linking } from "react-native";
 import { useFocusEffect } from "@react-navigation/native";
 import { Banner, Empty, Pill, Statement, type Tone } from "../components/Banner";
 import { Button } from "../components/Button";
@@ -128,7 +128,7 @@ function ScopedActivityScreen({ wallet, networkKey }: {
       setTxs(merged);
       setLoadError(null);
       setLoadNotice(merged.some(isLocalUnindexed)
-        ? "Recent submissions are shown from this device until indexed history catches up."
+        ? "The newest entries come from this device until the network lists them."
         : null);
       // Only indexed history can satisfy a poll for a local submission.
       return results;
@@ -136,7 +136,7 @@ function ScopedActivityScreen({ wallet, networkKey }: {
       setTxs(localTxs);
       if (localTxs.length > 0) {
         setLoadError(null);
-        setLoadNotice("Showing saved submissions only. Indexed history is unavailable on this network.");
+        setLoadNotice("This network gives no history. You see only what you sent from this device.");
       } else {
         setLoadError("Activity is unavailable on this network.");
         setLoadNotice(null);
@@ -219,7 +219,7 @@ function ScopedActivityScreen({ wallet, networkKey }: {
 
   return (
     <Screen
-      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={handleRefresh} tintColor={colors.muted} colors={[colors.ink]} progressBackgroundColor={colors.raised} />}
+      onRefresh={fetchTxs}
     >
       {loadError && <Banner tone="danger" action={retry}>{loadError}</Banner>}
       {loadNotice && <Banner tone="warning" action={retry}>{loadNotice}</Banner>}
