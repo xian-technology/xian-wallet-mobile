@@ -28,6 +28,7 @@ function mockScreen(name: string) {
 jest.mock("../../screens/HomeScreen", () => ({ HomeScreen: mockScreen("home page") }));
 jest.mock("../../screens/ActivityScreen", () => ({ ActivityScreen: mockScreen("activity page") }));
 jest.mock("../../screens/AppsScreen", () => ({ AppsScreen: mockScreen("app requests") }));
+jest.mock("../../screens/PrivatePaymentsScreen", () => ({ PrivatePaymentsScreen: () => null }));
 jest.mock("../../screens/LockScreen", () => ({ LockScreen: mockScreen("lock page") }));
 
 import App from "../../../App";
