@@ -16,6 +16,8 @@ jest.mock("../storage", () => ({
   loadContacts: async () => [],
   updateWalletState: async (update: (state: unknown) => unknown) => (mockWallet = update(mockWallet))
 }));
+const mockSuccessTap = jest.fn();
+jest.mock("../haptics", () => ({ successTap: () => mockSuccessTap() }));
 jest.mock("../asset-icons", () => ({ loadMissingAssetIcons: async (state: unknown) => state }));
 jest.mock("../network-client", () => ({ rpcClientForState: ({ rpcUrl }: { rpcUrl: string }) => mockNodes[rpcUrl] }));
 
@@ -24,7 +26,7 @@ jest.mock("../preferences", () => ({ DEFAULT_PREFERENCES: {}, loadPreferences: a
 
 let mockWallet: unknown = null;
 /** Each node's answers, given when the test says so. */
-const mockNodes: Record<string, { getMultipleBalanceResults: jest.Mock; signingChainId: jest.Mock; lookupAccount: jest.Mock }> = {};
+const mockNodes: Record<string, { getMultipleBalanceResults: jest.Mock; signingChainId: jest.Mock; lookupAccount: jest.Mock; watchTransfers: jest.Mock }> = {};
 
 const seen: unknown[] = [];
 let wallet: ReturnType<typeof useWallet>;
@@ -98,6 +100,7 @@ describe("what belongs to one network and account", () => {
     mockNodes[name] = {
       signingChainId: jest.fn(async () => "xian-1"),
       lookupAccount: jest.fn(async () => null),
+      watchTransfers: jest.fn(() => () => undefined),
       getMultipleBalanceResults: jest.fn(() => new Promise((resolve) => {
         answers.push((balance) => resolve([{ contract: "currency", balance, status: balance ? "available" : "unknown" }]));
       }))
@@ -137,5 +140,60 @@ describe("what belongs to one network and account", () => {
     await answerA("500");
     expect(xian()).toBe("7");
     expect(wallet.state.balancesLoading).toBe(false);
+  });
+
+  /** An unlocked wallet that shows 500 XIAN, and how its node answers from then on. */
+  async function openWith500() {
+    const answer = node("a");
+    mockWallet = { ...on("a"), watchedAssets: [{ contract: "currency", symbol: "XIAN" }, { contract: "con_token" }, { contract: "con_spam", hidden: true }] };
+    await render(<WalletProvider><Page /></WalletProvider>);
+    await wait(0);
+    await answer("500");
+    expect(xian()).toBe("500");
+    return answer;
+  }
+
+  it("keeps the known balance when the node gives none", async () => {
+    const answer = await openWith500();
+    await act(async () => { void wallet.refreshBalances(); });
+    expect(xian()).toBe("500");
+    await answer(null);
+    expect(xian()).toBe("500");
+    expect(wallet.state.balancesLoading).toBe(false);
+  });
+
+  it("does not let an earlier question overwrite the answer to a later one", async () => {
+    await openWith500();
+    const waiting: Array<(balance: string) => void> = [];
+    mockNodes.a.getMultipleBalanceResults.mockImplementation(() => new Promise((resolve) => {
+      waiting.push((balance) => resolve([{ contract: "currency", balance, status: "available" }]));
+    }));
+    await act(async () => { void wallet.refreshBalances(); });
+    await act(async () => { void wallet.refreshBalances(); });
+    await act(async () => { waiting[1]("505"); });
+    await act(async () => { waiting[0]("500"); });
+    expect(xian()).toBe("505");
+  });
+
+  it("does not follow transfers on a node of another network", async () => {
+    node("a");
+    mockNodes.a.signingChainId.mockRejectedValue(new Error("refused"));
+    mockWallet = on("a");
+    await render(<WalletProvider><Page /></WalletProvider>);
+    await wait(0);
+    expect(wallet.networkStatus).toBe("unreachable");
+    expect(mockNodes.a.watchTransfers).not.toHaveBeenCalled();
+  });
+
+  it("follows transfers and says what came in", async () => {
+    const answer = await openWith500();
+    expect(mockNodes.a.watchTransfers).toHaveBeenCalledTimes(1);
+    const [address, contracts, change] = mockNodes.a.watchTransfers.mock.calls[0];
+    expect([address, contracts]).toEqual(["alice", ["currency", "con_token"]]);
+    await act(async () => change([{ contract: "currency", amount: "5.00" }, { contract: "con_token", amount: "2" }]));
+    expect(wallet.toast).toMatchObject({ message: "Received 5 XIAN, 2 con_token", tone: "success" });
+    expect(mockSuccessTap).toHaveBeenCalledTimes(1);
+    await answer("505");
+    expect(xian()).toBe("505");
   });
 });

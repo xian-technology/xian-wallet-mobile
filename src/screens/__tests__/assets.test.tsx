@@ -195,6 +195,13 @@ it("changes the account from the header", async () => {
   await waitFor(() => expect(screen.queryByText("Manage accounts")).toBeNull());
 });
 
+it("keeps showing a known token balance while it is read again", async () => {
+  wallet({ balancesLoading: true, assetBalances: { currency: "1224.5", con_rose: "8.25" } });
+  const screen = await render(<HomeScreen navigation={navigation} route={{} as never} />);
+  expect(screen.getByText("8.25")).toBeTruthy();
+  expect(screen.queryByText("…")).toBeNull();
+});
+
 describe("tokens the user owns but has not listed", () => {
   const held = (contract: string, symbol: string, balance = "9.96") => ({ contract, symbol, name: `${symbol} token`, balance });
   const home = () => render(<HomeScreen navigation={navigation} route={{} as never} />);

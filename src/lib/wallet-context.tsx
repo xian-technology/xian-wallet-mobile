@@ -30,11 +30,15 @@ import {
   type SubmittedActivityTx,
 } from "./local-activity";
 import type { TxHistoryRecord } from "./rpc-client";
-import { updateAssetNetworkState } from "./assets";
+import { updateAssetNetworkState, visibleAssetsForActiveNetwork } from "./assets";
 import { loadMissingAssetIcons } from "./asset-icons";
 import { rpcClientForState } from "./network-client";
+import { formatBalance } from "./format";
+import { successTap } from "./haptics";
 import { toastTime } from "./toast-time";
+import type { ReceivedAmount } from "./transfer-feed";
 import { useAccountProfile } from "./use-account-profile";
+import { useLiveBalances } from "./use-live-balances";
 import { useNetworkStatus, type NetworkStatus } from "./use-network-status";
 
 export type { StoredWalletState, Contact };
@@ -142,6 +146,8 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   const [activityRefreshRequest, setActivityRefreshRequest] = useState<ActivityRefreshRequest | null>(null);
   const rpcRef = useRef(new XianRpcClient("http://127.0.0.1:26657"));
   const sessionDeadline = useRef(0);
+  const balancesAsked = useRef(0);
+  const balancesShown = useRef(0);
   const toastTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   const showToast = useCallback(
@@ -236,6 +242,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const refreshBalances = useCallback(async () => {
+    const id = ++balancesAsked.current;
     const walletState = await loadWalletState();
     if (!walletState) return;
 
@@ -246,9 +253,9 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       walletState.publicKey,
       walletState.watchedAssets
     );
-    const balances = Object.fromEntries(
-      balanceResults.map((result) => [result.contract, result.balance])
-    );
+    // Answers can overtake each other: an earlier question does not undo a later one.
+    if (id < balancesShown.current) return;
+    balancesShown.current = id;
     const lastCheckedAt = new Date().toISOString();
     const updated = await updateWalletState((latest) =>
       balanceOwner(latest) !== owner
@@ -262,7 +269,9 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     // After a switch, the balances of the new owner are on their way.
     setState((prev) => balanceOwner(prev) !== owner ? prev : {
       ...prev,
-      assetBalances: balances,
+      // Without an answer, what is known stays.
+      assetBalances: Object.fromEntries(balanceResults.map(({ contract, status, balance }) =>
+        [contract, status === "unknown" ? prev.assetBalances[contract] ?? null : balance])),
       assetNetworkStates: updated?.assetNetworkStates ?? {},
       balancesLoading: false,
     });
@@ -293,12 +302,25 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   const { networkStatus, checkNetwork } = useNetworkStatus(rpcRef.current, open);
   const accountProfile = useAccountProfile(rpcRef.current, state.publicKey, state.activeNetworkId, open, state.assetBalances);
 
-  // Auto-fetch balances when unlocked
-  useEffect(() => {
-    if (state.unlocked && state.hasWallet && !state.loading) {
-      refreshBalances();
-    }
-  }, [state.unlocked, state.hasWallet, state.loading, state.publicKey, state.activeNetworkId, state.rpcUrl, refreshBalances]);
+  const announceReceived = useCallback((received: ReceivedAmount[]) => {
+    const amounts = received.map(({ contract, amount }) => {
+      const asset = state.watchedAssets.find((entry) => entry.contract === contract);
+      return `${formatBalance(amount, asset?.decimals)} ${asset?.symbol ?? contract}`;
+    });
+    successTap();
+    showToast(`Received ${amounts.join(", ")}`, "success");
+  }, [showToast, state.watchedAssets]);
+
+  useLiveBalances({
+    rpc: rpcRef.current,
+    account: balanceOwner(state),
+    address: state.publicKey,
+    contracts: visibleAssetsForActiveNetwork(state).map(({ contract }) => contract),
+    open,
+    reachable: networkStatus === "ready",
+    refreshBalances,
+    onReceived: announceReceived
+  });
 
   return (
     <WalletContext.Provider

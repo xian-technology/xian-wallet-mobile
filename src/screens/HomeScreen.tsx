@@ -186,7 +186,7 @@ export function HomeScreen({ navigation }: HomeTabScreenProps<"Home">) {
                 end={
                   <Amount
                     kind="title"
-                    value={state.balancesLoading ? "…" : formatBalance(state.assetBalances[asset.contract], asset.decimals)}
+                    value={state.balancesLoading && state.assetBalances[asset.contract] == null ? "…" : formatBalance(state.assetBalances[asset.contract], asset.decimals)}
                     style={styles.rowAmount}
                   />
                 }

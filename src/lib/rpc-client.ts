@@ -32,6 +32,7 @@ import {
 } from "./assets";
 import { assertRpcTransportAllowed, ChainMismatchError, requireConfiguredChain } from "./network-security";
 import { SimulationFailedError, simulationFailure } from "./simulation";
+import { watchTransfers, type ReceivedAmount } from "./transfer-feed";
 
 export interface BalanceResult {
   contract: string;
@@ -340,6 +341,12 @@ export class XianRpcClient {
       })
     );
     return balanceResults;
+  }
+
+  /** Follows transfers of these tokens to and from `address` until the returned function is called. */
+  watchTransfers(address: string, contracts: string[], onChange: (received: ReceivedAmount[]) => void): () => void {
+    this.assertTransportAllowed();
+    return watchTransfers(this.rpcUrl, address, contracts, onChange);
   }
 
   async getContractMethods(

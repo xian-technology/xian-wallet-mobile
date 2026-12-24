@@ -90,7 +90,7 @@ app covers:
 | Receive funds | `Receive` | shows the public address and QR code |
 | Send token transfer | `Send` | estimates chi, submits transfer, refreshes balances |
 | Swap tokens | `Trade` | in-wallet DEX swap through `con_dex` with reserve-based quotes, slippage, deadline, and automatic approval |
-| Inspect balances | `Home`, `TokenDetail` | reads token balances through `@xian-tech/client`; tokens the account holds but has not listed appear as "Found on your address", where the node keeps an index; a tap on the XIAN balance shows it in the currency chosen in Settings, by the DEX pool of XIAN and the network's dollar token (Settings → Networks). Rates for other currencies than the dollar come from `api.frankfurter.dev` |
+| Inspect balances | `Home`, `TokenDetail` | reads token balances through `@xian-tech/client`; while the wallet is open and in front, one WebSocket to the node (`/websocket`) reports transfers of up to 16 shown tokens at once, and all balances are read on return and every 30 seconds; tokens the account holds but has not listed appear as "Found on your address", where the node keeps an index; a tap on the XIAN balance shows it in the currency chosen in Settings, by the DEX pool of XIAN and the network's dollar token (Settings → Networks). Rates for other currencies than the dollar come from `api.frankfurter.dev` |
 | Review activity | `Activity` | shows the history the network keeps and what was sent from this device, including signed private payments |
 | Manage networks | `Settings` → Networks | stores RPC / dashboard presets and switches active network |
 | Advanced contract call | `AdvancedTx` | loads contract methods, validates kwargs JSON, estimates chi, sends tx |
