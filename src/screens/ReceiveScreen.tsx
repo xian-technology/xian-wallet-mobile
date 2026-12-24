@@ -3,8 +3,9 @@ import { useFocusEffect } from "@react-navigation/native";
 import { ActivityIndicator, View } from "react-native";
 import * as Clipboard from "expo-clipboard";
 import QRCode from "react-native-qrcode-svg";
+import { TransportError } from "@xian-tech/client";
 import { AddressBlock } from "../components/Address";
-import { Empty } from "../components/Banner";
+import { Banner, Empty } from "../components/Banner";
 import { Button } from "../components/Button";
 import { Enter } from "../components/motion";
 import { Group, Row } from "../components/Row";
@@ -16,11 +17,12 @@ import type { RootStackScreenProps } from "../navigation/types";
 import { INK, PAPER, themed, useColors } from "../theme";
 
 export function ReceiveScreen({ navigation }: RootStackScreenProps<"Receive">) {
-  const { state, accountProfile, showToast, controller } = useWallet();
+  const { state, accountProfile, networkStatus, showToast, controller } = useWallet();
   const colors = useColors();
   const styles = useStyles();
-  const [checked, setChecked] = useState<{ key: string; address?: string; error?: string }>();
-  const key = JSON.stringify([state.unlocked, state.rpcUrl, state.activeNetworkId, state.publicKey]);
+  const [checked, setChecked] = useState<{ key: string; address?: string; error?: Error }>();
+  // A node that comes back is asked again.
+  const key = JSON.stringify([state.unlocked, state.rpcUrl, state.activeNetworkId, state.publicKey, networkStatus]);
 
   useFocusEffect(useCallback(() => {
     let current = true;
@@ -30,18 +32,24 @@ export function ReceiveScreen({ navigation }: RootStackScreenProps<"Receive">) {
         if (current && typeof address === "string" && address === state.publicKey)
           setChecked({ key, address });
       }).catch((error: Error) => {
-        if (current) setChecked({ key, error: error.message });
+        if (current) setChecked({ key, error });
       });
     }
     return () => { current = false; };
   }, [controller, key, state.publicKey, state.unlocked]));
 
-  const address = checked?.key === key ? checked.address : undefined;
+  const { address: confirmed, error } = checked?.key === key ? checked : {};
+  // The node knows whether this wallet's keys still control the address. One that cannot be asked refuses nothing.
+  const unanswered = error ? error instanceof TransportError : networkStatus === "unreachable";
+  const address = confirmed ?? (state.unlocked && unanswered ? state.publicKey : undefined);
   const handleCopy = async () => {
     if (!address || !controller) return;
     lightTap();
     try {
-      if (await controller.accountSecurity({ action: "receive" }) !== address)
+      const latest = confirmed && await controller.accountSecurity({ action: "receive" }).catch((error: Error) => {
+        if (!(error instanceof TransportError)) throw error;
+      });
+      if (latest && latest !== address)
         throw new Error("Wallet changed while checking the receive address.");
       await Clipboard.setStringAsync(address);
     } catch (error) {
@@ -73,7 +81,6 @@ export function ReceiveScreen({ navigation }: RootStackScreenProps<"Receive">) {
   );
 
   if (!address) {
-    const error = checked?.key === key ? checked.error : undefined;
     return (
       <Screen>
         <View style={styles.center}>
@@ -84,7 +91,7 @@ export function ReceiveScreen({ navigation }: RootStackScreenProps<"Receive">) {
             </>
           ) : (
             <Empty icon="lock" title="Address unavailable">
-              {state.unlocked ? error! : "Unlock your wallet to see your address."}
+              {state.unlocked ? error!.message : "Unlock your wallet to see your address."}
             </Empty>
           )}
         </View>
@@ -101,6 +108,11 @@ export function ReceiveScreen({ navigation }: RootStackScreenProps<"Receive">) {
         </View>
         <Txt kind="heading">Your Xian address</Txt>
         <AddressBlock address={address} onPress={() => void handleCopy()} />
+        {!confirmed && (
+          <Banner tone="warning">
+            The network cannot be reached, so your address is not checked. Check it again before you get paid if you changed its keys on another device, or if this network requires hybrid accounts.
+          </Banner>
+        )}
       </Enter>
       {more(true)}
     </Screen>
