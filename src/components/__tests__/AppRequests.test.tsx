@@ -10,9 +10,15 @@ const mockOpenLinks = jest.fn() as jest.Mock;
 const mockGetWalletConnectState = jest.fn() as jest.Mock;
 const mockRefresh = jest.fn(async () => undefined) as jest.Mock;
 const mockShowToast = jest.fn() as jest.Mock;
+const mockRefreshBalances = jest.fn(async () => undefined) as jest.Mock;
+const mockNotifyActivityChanged = jest.fn() as jest.Mock;
+const mockOnSettled = jest.fn() as jest.Mock;
 
 jest.mock("../../lib/wallet-context", () => ({
-  useWallet: () => ({ refresh: mockRefresh, showToast: mockShowToast }),
+  useWallet: () => ({
+    refresh: mockRefresh, showToast: mockShowToast,
+    refreshBalances: mockRefreshBalances, notifyActivityChanged: mockNotifyActivityChanged,
+  }),
 }));
 
 jest.mock("@xian-tech/provider", () => ({
@@ -20,12 +26,13 @@ jest.mock("@xian-tech/provider", () => ({
 }), { virtual: true });
 
 jest.mock("../../lib/walletconnect", () => ({
-  approveWalletConnectProposal: (id: number) => mockApproveProposal(id),
+  approveWalletConnectProposal: (...args: unknown[]) => mockApproveProposal(...args),
   approveWalletConnectRequest: (...args: unknown[]) => mockApproveWalletConnectRequest(...args),
   getWalletConnectState: () => mockGetWalletConnectState(),
   initializeWalletConnect: jest.fn(async () => undefined),
   rejectWalletConnectProposal: (id: number) => mockRejectProposal(id),
   rejectWalletConnectRequest: (id: number) => mockRejectRequest(id),
+  onSiteTransactionSettled: (listener: () => void) => mockOnSettled(listener),
   openWalletConnectLinks: (onError: (error: unknown) => void) => mockOpenLinks(onError),
   subscribeWalletConnect: jest.fn(() => () => undefined),
 }));
@@ -50,6 +57,7 @@ describe("AppRequests", () => {
     jest.clearAllMocks();
     stateWith({});
     mockOpenLinks.mockReturnValue(() => undefined);
+    mockOnSettled.mockReturnValue(() => undefined);
     for (const answer of [mockApproveProposal, mockApproveWalletConnectRequest, mockRejectProposal, mockRejectRequest]) {
       answer.mockImplementation(async () => undefined);
     }
@@ -205,7 +213,7 @@ describe("AppRequests", () => {
     const screen = await render(<AppRequests />);
     await fireEvent.press(screen.getByText("Connect"));
     await waitFor(() => expect(mockShowToast).toHaveBeenCalledWith("App connected.", "success"));
-    expect(mockApproveProposal).toHaveBeenCalledWith(3);
+    expect(mockApproveProposal).toHaveBeenCalledWith(3, []);
     expect(mockRefresh).toHaveBeenCalled();
   });
 
@@ -260,6 +268,63 @@ describe("AppRequests", () => {
     mockApproveWalletConnectRequest.mockImplementation(async () => { throw new Error("Node is away"); });
     await fireEvent.press(screen.getByText("Approve"));
     await waitFor(() => expect(mockShowToast).toHaveBeenCalledWith("Node is away", "danger"));
+  });
+
+  it("reads balances and history again once a site's transaction is through", async () => {
+    const stop = jest.fn();
+    mockOnSettled.mockReturnValue(stop);
+    const screen = await render(<AppRequests />);
+    expect(mockRefreshBalances).not.toHaveBeenCalled();
+    (mockOnSettled.mock.calls[0][0] as () => void)();
+    expect(mockRefreshBalances).toHaveBeenCalledTimes(1);
+    expect(mockNotifyActivityChanged).toHaveBeenCalledWith();
+    await screen.unmount();
+    expect(stop).toHaveBeenCalled();
+  });
+
+  describe("an app that is already connected", () => {
+    const at = new Date(2026, 0, 5, 9, 7).getTime();
+    const time = new Date(at).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+    const day = new Date(at).toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" });
+    const OLD = { topic: "old", name: "Dapp", url: PROPOSAL.url, connectedAt: at };
+    const OTHER = { topic: "other", name: "Dapp", url: "https://other.example", connectedAt: at };
+
+    it.each([["Replace old connection", [3, ["old"]]], ["Keep both", [3, []]]])("asks what to do with it: %s", async (answer, call) => {
+      stateWith({ proposals: [PROPOSAL], sessions: [OTHER, OLD] });
+      const screen = await render(<AppRequests />);
+      expect(screen.getByText(`Dapp is already connected.\n${day}, ${time}`)).toBeTruthy();
+      expect(screen.queryByText("Connect")).toBeNull();
+      await fireEvent.press(screen.getByText(answer));
+      await waitFor(() => expect(mockShowToast).toHaveBeenCalledWith("App connected.", "success"));
+      expect(mockApproveProposal).toHaveBeenCalledWith(...call);
+    });
+
+    it("replaces several at once", async () => {
+      stateWith({ proposals: [PROPOSAL], sessions: [OLD, { ...OLD, topic: "older" }] });
+      const screen = await render(<AppRequests />);
+      expect(screen.getByText("Keep all")).toBeTruthy();
+      await fireEvent.press(screen.getByText("Replace old connections"));
+      await waitFor(() => expect(mockApproveProposal).toHaveBeenCalledWith(3, ["old", "older"]));
+    });
+
+    it("can still be rejected", async () => {
+      stateWith({ proposals: [PROPOSAL], sessions: [OLD] });
+      const screen = await render(<AppRequests />);
+      await fireEvent.press(screen.getByText("Reject"));
+      await waitFor(() => expect(mockRejectProposal).toHaveBeenCalledWith(3));
+      expect(mockApproveProposal).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ["another site", { proposals: [PROPOSAL], sessions: [OTHER] }],
+      ["sites that give no address", { proposals: [{ ...PROPOSAL, url: undefined }], sessions: [{ ...OLD, url: undefined }] }],
+    ])("does not mean %s", async (_name, state) => {
+      stateWith(state);
+      const screen = await render(<AppRequests />);
+      expect(screen.queryByText(/already connected/)).toBeNull();
+      await fireEvent.press(screen.getByText("Connect"));
+      await waitFor(() => expect(mockApproveProposal).toHaveBeenCalledWith(3, []));
+    });
   });
 
   it("opens links from apps and shows why one failed", async () => {

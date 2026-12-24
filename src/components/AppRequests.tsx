@@ -1,23 +1,26 @@
 import React, { useEffect, useState } from "react";
 import { parseXianDappAction, type XianDappPolicyArgumentScope } from "@xian-tech/provider";
 
-import { AppDialog } from "./AppDialog";
+import { AppDialog, type AppDialogProps } from "./AppDialog";
 import { Banner, type Tone } from "./Banner";
 import { Card, Fact } from "./Card";
 import { Group, ToggleRow } from "./Row";
 import { Txt } from "./Txt";
 import { UnusedChiBanner } from "./UnusedChiBanner";
+import { dayName, timeOfDay } from "../lib/activity-view";
 import { revealHiddenCharacters } from "../lib/signing-policy";
 import { useWallet } from "../lib/wallet-context";
 import type { WalletConnectVerification } from "../lib/walletconnect-policy";
 import {
   approveWalletConnectProposal,
   approveWalletConnectRequest,
+  onSiteTransactionSettled,
   openWalletConnectLinks,
   rejectWalletConnectProposal,
   rejectWalletConnectRequest,
   type DappSessionProposal,
   type DappSessionRequest,
+  type WalletConnectSessionSummary,
 } from "../lib/walletconnect";
 import { useWalletConnect } from "../lib/use-walletconnect";
 
@@ -92,10 +95,18 @@ function useAnswer(sync: () => void) {
   return { busy, run };
 }
 
-function ConnectionFacts({ proposal }: { proposal: DappSessionProposal }) {
+function EarlierConnections({ name, sessions }: { name: string; sessions: WalletConnectSessionSummary[] }) {
+  if (sessions.length === 0) return null;
+  const times = sessions.flatMap(({ connectedAt }) =>
+    connectedAt === undefined ? [] : [`${dayName(connectedAt)}, ${timeOfDay(connectedAt)}`]);
+  return <Banner tone="muted">{[`${name} is already connected.`, ...times].join("\n")}</Banner>;
+}
+
+function ConnectionFacts({ proposal, earlier }: { proposal: DappSessionProposal; earlier: WalletConnectSessionSummary[] }) {
   return (
     <>
       <VerificationNotice verification={proposal.verification} />
+      <EarlierConnections name={proposal.name} sessions={earlier} />
       <Card>
         {proposal.url && <Fact label="Site" value={proposal.url} />}
         <Fact label="Networks" value={proposal.chains.join(", ")} mono />
@@ -105,22 +116,47 @@ function ConnectionFacts({ proposal }: { proposal: DappSessionProposal }) {
   );
 }
 
-function ConnectionQuestion({ proposal, sync }: { proposal?: DappSessionProposal; sync: () => void }) {
+interface ConnectionAnswers {
+  earlier: WalletConnectSessionSummary[];
+  busy: boolean;
+  reject: () => void;
+  connect: (replaced: WalletConnectSessionSummary[]) => () => void;
+}
+
+function connectionAnswers({ earlier, busy, reject, connect }: ConnectionAnswers): AppDialogProps["actions"] {
+  const no = { title: "Reject", variant: "secondary", onPress: reject, disabled: busy } as const;
+  if (earlier.length === 0) return [no, { title: "Connect", onPress: connect([]), loading: busy }];
+  const one = earlier.length === 1;
+  return [
+    { title: one ? "Replace old connection" : "Replace old connections", onPress: connect(earlier), loading: busy },
+    { title: one ? "Keep both" : "Keep all", variant: "secondary", onPress: connect([]), disabled: busy },
+    no
+  ];
+}
+
+interface ConnectionQuestionProps {
+  proposal?: DappSessionProposal;
+  sessions: WalletConnectSessionSummary[];
+  sync: () => void;
+}
+
+/** Each browser has a connection of its own, so only the user knows whether an earlier one is still in use. */
+function ConnectionQuestion({ proposal, sessions, sync }: ConnectionQuestionProps) {
   const { busy, run } = useAnswer(sync);
   const reject = () => { if (proposal) void run(() => rejectWalletConnectProposal(proposal.id)); };
-  const connect = () => { if (proposal) void run(() => approveWalletConnectProposal(proposal.id), "App connected."); };
+  const earlier = sessions.filter(({ url }) => url !== undefined && url === proposal?.url);
+  const connect = (replaced: WalletConnectSessionSummary[]) => () => {
+    if (proposal) void run(() => approveWalletConnectProposal(proposal.id, replaced.map(({ topic }) => topic)), "App connected.");
+  };
   return (
     <AppDialog
       visible={proposal !== undefined}
       title={`Connect ${proposal?.name ?? "app"}?`}
       message="It will see your address and can ask you to sign. It cannot move funds without your approval."
       onRequestClose={reject}
-      actions={[
-        { title: "Reject", variant: "secondary", onPress: reject, disabled: busy },
-        { title: "Connect", onPress: connect, loading: busy }
-      ]}
+      actions={connectionAnswers({ earlier, busy, reject, connect })}
     >
-      {proposal && <ConnectionFacts proposal={proposal} />}
+      {proposal && <ConnectionFacts proposal={proposal} earlier={earlier} />}
     </AppDialog>
   );
 }
@@ -230,8 +266,13 @@ function SignatureQuestion({ request, sync }: { request?: DappSessionRequest; sy
 
 /** The questions of apps about connections and signatures. They come up over every page. */
 export function AppRequests() {
-  const { showToast } = useWallet();
-  const [{ proposals, requests }, sync] = useWalletConnect();
+  const { showToast, refreshBalances, notifyActivityChanged } = useWallet();
+  const [{ proposals, requests, sessions }, sync] = useWalletConnect();
+
+  useEffect(() => onSiteTransactionSettled(() => {
+    void refreshBalances();
+    notifyActivityChanged();
+  }), [refreshBalances, notifyActivityChanged]);
 
   useEffect(
     () => openWalletConnectLinks((error) => showToast(error instanceof Error ? error.message : String(error), "danger")),
@@ -240,7 +281,7 @@ export function AppRequests() {
 
   return (
     <>
-      <ConnectionQuestion proposal={proposals[0]} sync={sync} />
+      <ConnectionQuestion proposal={proposals[0]} sessions={sessions} sync={sync} />
       <SignatureQuestion request={requests[0]} sync={sync} />
     </>
   );

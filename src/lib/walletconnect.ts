@@ -58,6 +58,10 @@ import {
 
 const WALLETCONNECT_NATIVE_REDIRECT = "xianwallet://";
 const WALLETCONNECT_ORIGIN_PREFIX = "wc:";
+// A session ends seven days after its approval; this wallet never extends one.
+const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+// How long a site's transaction is followed until the wallet looks at its effect.
+const SETTLE_TIMEOUT_MS = 30_000;
 const TRUSTED_DAPP_POLICY_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
 type WalletKitClient = Awaited<ReturnType<typeof WalletKit.init>>;
@@ -83,7 +87,7 @@ export interface WalletConnectSessionSummary {
   name: string;
   url?: string;
   icon?: string;
-  expiresAt?: number;
+  connectedAt?: number;
 }
 
 export interface DappSessionProposal {
@@ -134,6 +138,7 @@ export interface WalletConnectRuntimeState {
 }
 
 const subscribers = new Set<() => void>();
+const settledListeners = new Set<() => void>();
 let walletKitPromise: Promise<WalletKitClient> | null = null;
 let walletKit: WalletKitClient | null = null;
 let listenersAttached = false;
@@ -183,7 +188,7 @@ function summarizeSession(session: WalletConnectSession): WalletConnectSessionSu
     name: metadataName(metadata),
     url: metadata?.url,
     icon: metadata?.icons?.[0],
-    expiresAt: session.expiry ? session.expiry * 1000 : undefined
+    connectedAt: session.expiry ? session.expiry * 1000 - SESSION_TTL_MS : undefined
   };
 }
 
@@ -325,6 +330,7 @@ async function executionContext(expectedChainId?: string): Promise<{
 }
 
 async function recordSubmittedTransaction(
+  rpc: XianRpcClient,
   state: StoredWalletState,
   payload: Pick<XianUnsignedTransaction["payload"], "sender" | "contract" | "function" | "kwargs">,
   result: TransactionSubmission
@@ -347,6 +353,21 @@ async function recordSubmittedTransaction(
     // A device storage failure cannot change the completed broadcast result.
     await saveLocalActivityTx(activityNetworkKey(state), localTx).catch(() => undefined);
   }
+  // The site gets its answer at once; it follows the transaction itself.
+  void announceSettled(rpc, result);
+}
+
+async function announceSettled(rpc: XianRpcClient, { finalized, txHash }: TransactionSubmission): Promise<void> {
+  if (!finalized) await rpc.receiptWithin(txHash, SETTLE_TIMEOUT_MS);
+  for (const listener of settledListeners) listener();
+}
+
+/** Calls back whenever a transaction a site asked for is through, or has had its time. */
+export function onSiteTransactionSettled(listener: () => void): () => void {
+  settledListeners.add(listener);
+  return () => {
+    settledListeners.delete(listener);
+  };
 }
 
 function requireIntentChain(intent: XianTransactionIntent, chainId: string): void {
@@ -457,7 +478,7 @@ async function executeXianRequest(
         timeoutMs: timeoutMs as number | undefined,
         pollIntervalMs: pollIntervalMs as number | undefined
       });
-      await recordSubmittedTransaction(state, unsignedTx.payload, result);
+      await recordSubmittedTransaction(rpc, state, unsignedTx.payload, result);
       return result;
     }
 
@@ -479,7 +500,7 @@ async function executeXianRequest(
         timeoutMs: timeoutMs as number | undefined,
         pollIntervalMs: pollIntervalMs as number | undefined
       });
-      await recordSubmittedTransaction(state, {
+      await recordSubmittedTransaction(rpc, state, {
         sender: state.publicKey, contract: txIntent.contract,
         function: txIntent.function, kwargs: txIntent.kwargs
       }, result);
@@ -1022,7 +1043,8 @@ function removeAnsweredProposal(id: number): void {
   emitChange();
 }
 
-export async function approveWalletConnectProposal(id: number): Promise<void> {
+/** Connects the app, then ends the sessions this one replaces. */
+export async function approveWalletConnectProposal(id: number, replacedTopics: string[] = []): Promise<void> {
   await initializeWalletConnect();
   if (!walletKit) {
     throw new Error("WalletConnect project id is not configured");
@@ -1039,6 +1061,9 @@ export async function approveWalletConnectProposal(id: number): Promise<void> {
     });
     await updateWalletConnectOrigin(session.topic, true);
     removeAnsweredProposal(id);
+    for (const topic of replacedTopics) {
+      await disconnectWalletConnectSession(topic);
+    }
   } finally {
     proposalsInFlight.delete(id);
   }

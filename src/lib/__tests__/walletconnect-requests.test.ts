@@ -12,6 +12,10 @@ const mockSigningChainId = jest.fn(async () => MOCK_CHAIN_ID) as jest.Mock;
 const mockEstimateChi = jest.fn() as jest.Mock;
 const mockApproveSession = jest.fn() as jest.Mock;
 const mockRejectSession = jest.fn() as jest.Mock;
+const mockDisconnectSession = jest.fn(async (_input: { topic: string }) => undefined);
+const mockReceiptWithin = jest.fn(async (..._args: unknown[]): Promise<unknown> => null);
+const APPROVED_AT = Date.UTC(2026, 11, 24, 16, 56);
+const mockExpiry = APPROVED_AT / 1000 + 7 * 24 * 3600;
 
 jest.mock("@walletconnect/react-native-compat", () => ({}));
 jest.mock("fast-text-encoding", () => ({}));
@@ -47,12 +51,13 @@ jest.mock(
       init: jest.fn(async () => ({
         on: (event: string, handler: Handler) => mockHandlers.set(event, handler),
         getActiveSessions: () => ({
-          topic: { topic: "topic", peer: { metadata: { name: "Dapp" } } },
+          topic: { topic: "topic", expiry: mockExpiry, peer: { metadata: { name: "Dapp" } } },
         }),
         pair: (input: { uri: string }) => mockPair(input),
         respondSessionRequest: (input: unknown) => mockRespondSessionRequest(input),
         approveSession: (input: unknown) => mockApproveSession(input),
         rejectSession: (input: unknown) => mockRejectSession(input),
+        disconnectSession: (input: { topic: string }) => mockDisconnectSession(input),
       })),
     },
   }));
@@ -123,6 +128,9 @@ jest.mock("../rpc-client", () => ({
     async estimateChi(...args: unknown[]) {
       return mockEstimateChi(...args);
     }
+    async receiptWithin(...args: unknown[]) {
+      return mockReceiptWithin(...args);
+    }
     async getChiRate() {
       return 20;
     }
@@ -177,6 +185,7 @@ import {
   approveWalletConnectRequest,
   getWalletConnectState,
   initializeWalletConnect,
+  onSiteTransactionSettled,
   openWalletConnectLinks,
   watchWalletConnectLinks,
   rejectWalletConnectProposal,
@@ -343,6 +352,34 @@ describe("WalletConnect request resolution", () => {
       topic: "topic",
       response: { id, result: submission },
     });
+  });
+
+  it("tells when a site's transaction is through, not when it is only sent", async () => {
+    const settled = jest.fn();
+    const stop = onSiteTransactionSettled(settled);
+    const receipt = deferred<unknown>();
+    mockReceiptWithin.mockImplementationOnce(() => receipt.promise);
+    mockBroadcast.mockImplementation(async () => ({ txHash: "SENT", submitted: true, admission: "accepted", finalized: false }));
+
+    await approveWalletConnectRequest(await queueSendCall());
+    await flush();
+    expect(mockReceiptWithin).toHaveBeenLastCalledWith("SENT", 30_000);
+    expect(settled).not.toHaveBeenCalled();
+    receipt.resolve({ success: true });
+    await flush();
+    expect(settled).toHaveBeenCalledTimes(1);
+
+    mockReceiptWithin.mockClear();
+    mockBroadcast.mockImplementation(async () => ({ txHash: "DONE", submitted: true, admission: "accepted", finalized: true }));
+    await approveWalletConnectRequest(await queueSendCall());
+    await flush();
+    expect(mockReceiptWithin).not.toHaveBeenCalled();
+    expect(settled).toHaveBeenCalledTimes(2);
+
+    stop();
+    await approveWalletConnectRequest(await queueSendCall());
+    await flush();
+    expect(settled).toHaveBeenCalledTimes(2);
   });
 
   it("records a dapp transaction whose execution failed as failed", async () => {
@@ -909,6 +946,29 @@ describe("WalletConnect proposal resolution", () => {
     const update = mockStorage.updateWalletState!.mock.calls.at(-1)![0] as (state: object) => object;
     expect(update({ connectedOrigins: ["wc:old"] })).toMatchObject({ connectedOrigins: ["wc:old", "wc:new-topic"] });
     expect(getWalletConnectState().proposals.some((proposal) => proposal.id === id)).toBe(false);
+  });
+
+  it("knows since when an app is connected", async () => {
+    await initializeWalletConnect();
+    expect(getWalletConnectState().sessions).toEqual([expect.objectContaining({ topic: "topic", connectedAt: APPROVED_AT })]);
+  });
+
+  it("ends the connections a new one replaces, once the new one stands", async () => {
+    const order: string[] = [];
+    mockApproveSession.mockImplementation(async () => { order.push("approved"); return { topic: "new-topic" }; });
+    mockDisconnectSession.mockImplementation(async ({ topic }) => { order.push(`ended ${topic}`); });
+
+    await approveWalletConnectProposal(await queueProposal(), ["old-1", "old-2"]);
+    expect(order).toEqual(["approved", "ended old-1", "ended old-2"]);
+
+    order.length = 0;
+    await approveWalletConnectProposal(await queueProposal());
+    expect(order).toEqual(["approved"]);
+
+    order.length = 0;
+    mockApproveSession.mockImplementation(async () => { throw new Error("relay is away"); });
+    await expect(approveWalletConnectProposal(await queueProposal(), ["old-1"])).rejects.toThrow("relay is away");
+    expect(order).toEqual([]);
   });
 
   it("rejects a pending proposal the user declines and forgets it", async () => {

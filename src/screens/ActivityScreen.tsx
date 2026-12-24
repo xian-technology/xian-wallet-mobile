@@ -17,6 +17,7 @@ import {
   groupByDay,
   isLocalUnindexed,
   otherArguments,
+  timeOfDay,
   type ActivityStatus
 } from "../lib/activity-view";
 import {
@@ -52,7 +53,7 @@ function ActivityRow({ tx, onPress }: { tx: TxHistoryRecord; onPress: () => void
       title={label}
       note={activitySubtitle(tx)}
       icon={icon}
-      value={time === null ? undefined : new Date(time).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}
+      value={time === null ? undefined : timeOfDay(time)}
       // Only what is not simply done gets a mark in the list.
       end={STATUS_TONES[activityStatus(tx)] === "ok" ? undefined : <StatusPill tx={tx} />}
       onPress={onPress}

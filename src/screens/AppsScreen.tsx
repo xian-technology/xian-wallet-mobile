@@ -17,6 +17,7 @@ import { Screen } from "../components/Screen";
 import { Sheet } from "../components/Sheet";
 import { Txt } from "../components/Txt";
 import { RADIUS, themed } from "../theme";
+import { dayName, timeOfDay } from "../lib/activity-view";
 import { useWallet } from "../lib/wallet-context";
 import { removeTrustedDappPolicy } from "../lib/storage";
 import {
@@ -29,6 +30,11 @@ import { useWalletConnect } from "../lib/use-walletconnect";
 
 function formatTimestamp(value: number): string {
   return new Date(value).toLocaleString();
+}
+
+function sessionNote({ url, topic, connectedAt }: WalletConnectSessionSummary): string {
+  const site = url ?? shortTopic(topic);
+  return connectedAt === undefined ? site : `${site}\nConnected: ${dayName(connectedAt)}, ${timeOfDay(connectedAt)}`;
 }
 
 function shortTopic(topic: string): string {
@@ -196,7 +202,8 @@ export function AppsScreen() {
             <Row
               key={session.topic}
               title={session.name}
-              note={session.url ?? shortTopic(session.topic)}
+              note={sessionNote(session)}
+              noteLines={2}
               lead={<ConnectedAppIcon session={session} />}
               end={<IconButton icon="log-out" label={`Disconnect ${session.name}`} onPress={() => setDisconnecting(session)} />}
             />

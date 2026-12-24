@@ -25,7 +25,14 @@ export function activityTime(tx: TxHistoryRecord): number | null {
 /** The day a transaction belongs to, as a heading in the list. */
 export function activityDay(tx: TxHistoryRecord, now = Date.now()): string {
   const time = activityTime(tx);
-  if (time === null) return "Earlier";
+  return time === null ? "Earlier" : dayName(time, now);
+}
+
+export function timeOfDay(time: number): string {
+  return new Date(time).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+}
+
+export function dayName(time: number, now = Date.now()): string {
   const day = new Date(time);
   const daysAgo = (days: number) => {
     const date = new Date(now);

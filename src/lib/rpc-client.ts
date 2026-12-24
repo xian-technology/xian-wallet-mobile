@@ -570,7 +570,7 @@ export class XianRpcClient {
   }
 
   /** The receipt of an admitted transaction, or null when none arrives in time. */
-  private async receiptWithin(txHash: string | undefined, timeoutMs: number): Promise<TransactionReceipt | null> {
+  async receiptWithin(txHash: string | undefined, timeoutMs: number): Promise<TransactionReceipt | null> {
     if (!txHash) {
       return null;
     }

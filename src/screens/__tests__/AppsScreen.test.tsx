@@ -95,6 +95,23 @@ describe("AppsScreen", () => {
     expect(mockDisconnect).toHaveBeenCalledWith("topic-1");
   });
 
+  it("tells two connections of one site apart", async () => {
+    const at = (hour: number) => new Date(new Date().setHours(hour, 5, 0, 0)).getTime();
+    const time = (hour: number) => new Date(at(hour)).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+    const url = "https://dex.example";
+    mockGetWalletConnectState.mockImplementation(() => ({
+      configured: true, proposals: [], requests: [],
+      sessions: [
+        { topic: "topic-1", name: "SnakX", url, connectedAt: at(1) },
+        { topic: "topic-2", name: "SnakX", url, connectedAt: at(2) },
+      ],
+    }));
+    const screen = await render(<AppsScreen />);
+    // The time stands on the second line.
+    expect(screen.getByText(`${url}\nConnected: Today, ${time(1)}`).props.numberOfLines).toBe(2);
+    expect(screen.getByText(`${url}\nConnected: Today, ${time(2)}`)).toBeTruthy();
+  });
+
   it("tells whose rule approves what, and for how long", async () => {
     mockGetWalletConnectState.mockImplementation(() => ({
       configured: true, proposals: [], requests: [], sessions: [{ topic: "topic-1", name: "SnakX" }],

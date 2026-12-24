@@ -5,7 +5,7 @@ import { Sheet } from "./Sheet";
 
 type DialogAction = Pick<ButtonProps, "title" | "onPress" | "variant" | "loading" | "disabled">;
 
-interface AppDialogProps {
+export interface AppDialogProps {
   visible: boolean;
   title: string;
   message?: string;
