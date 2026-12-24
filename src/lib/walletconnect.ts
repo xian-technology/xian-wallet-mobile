@@ -329,14 +329,16 @@ async function executionContext(expectedChainId?: string): Promise<{
   return { state, privateKey, rpc, chainId };
 }
 
+/** An RPC refusal can echo the hash without establishing a submission to track. */
+const wasSent = ({ submitted, finalized }: TransactionSubmission): boolean => submitted || finalized;
+
 async function recordSubmittedTransaction(
   rpc: XianRpcClient,
   state: StoredWalletState,
   payload: Pick<XianUnsignedTransaction["payload"], "sender" | "contract" | "function" | "kwargs">,
   result: TransactionSubmission
 ): Promise<void> {
-  // An RPC refusal can echo the hash without establishing a submission to track.
-  if (!result.submitted && !result.finalized) return;
+  if (!wasSent(result)) return;
   const executionFailed = result.receipt?.success === false;
   const localTx = makeLocalActivityTx({
     txHash: result.txHash,
@@ -1120,10 +1122,20 @@ async function trustApprovedRequest(
   }
 }
 
+const SENDING_METHODS = new Set(["xian_sendCall", "xian_sendTransaction"]);
+
+/** The hash of the transaction that answered a request, if one was sent. */
+function sentTransaction({ method }: DappSessionRequest["request"], result: unknown): string | undefined {
+  if (!SENDING_METHODS.has(method)) return undefined;
+  const submission = result as TransactionSubmission;
+  return wasSent(submission) ? submission.txHash : undefined;
+}
+
+/** Does what the site asks and answers it. Resolves to the hash of the transaction this sent, if any. */
 export async function approveWalletConnectRequest(
   id: number,
   options?: { trust?: XianDappPolicyArgumentScope }
-): Promise<void> {
+): Promise<string | undefined> {
   await initializeWalletConnect();
   if (!walletKit) {
     throw new Error("WalletConnect project id is not configured");
@@ -1138,6 +1150,7 @@ export async function approveWalletConnectRequest(
     );
     await respondWithResult(walletKit, pending, result);
     await trustApprovedRequest(pending, options?.trust);
+    return sentTransaction(pending.request, result);
   } catch (error) {
     await respondWithError(walletKit, pending, error);
     throw error;

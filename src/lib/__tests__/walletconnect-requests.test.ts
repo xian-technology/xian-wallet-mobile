@@ -385,6 +385,15 @@ describe("WalletConnect request resolution", () => {
     expect(settled).toHaveBeenCalledTimes(2);
   });
 
+  it.each([
+    ["on its way", { submitted: true, admission: "accepted", finalized: false }, "SENT"],
+    ["already in a block", { submitted: false, admission: "rejected", finalized: true }, "SENT"],
+    ["refused by the node", { submitted: false, admission: "unknown", finalized: false }, undefined],
+  ])("tells which transaction an approval sent: %s", async (_case, outcome, txHash) => {
+    mockBroadcast.mockImplementation(async () => ({ txHash: "SENT", ...outcome }));
+    await expect(approveWalletConnectRequest(await queueSendCall())).resolves.toBe(txHash);
+  });
+
   it("records a dapp transaction whose execution failed as failed", async () => {
     const id = await queueSendCall();
     mockBroadcast.mockImplementation(async () => ({

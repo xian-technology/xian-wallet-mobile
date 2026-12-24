@@ -9,6 +9,7 @@ import { Txt } from "./Txt";
 import { UnusedChiBanner } from "./UnusedChiBanner";
 import { dayName, timeOfDay } from "../lib/activity-view";
 import { revealHiddenCharacters } from "../lib/signing-policy";
+import { transactionAction } from "../lib/transaction-notifications";
 import { useWallet } from "../lib/wallet-context";
 import type { WalletConnectVerification } from "../lib/walletconnect-policy";
 import {
@@ -75,17 +76,17 @@ function VerificationNotice({ verification }: { verification?: WalletConnectVeri
   return <Banner tone={notice.tone}>{notice.text}</Banner>;
 }
 
-/** Runs one answer at a time and tells why it failed. */
+/** Runs one answer at a time, links to the transaction it sent, and tells why it failed. */
 function useAnswer(sync: () => void) {
-  const { refresh, showToast } = useWallet();
+  const { state, refresh, showToast } = useWallet();
   const [busy, setBusy] = useState(false);
-  const run = async (work: () => Promise<void>, done?: string): Promise<void> => {
+  const run = async (work: () => Promise<string | void>, done?: string): Promise<void> => {
     setBusy(true);
     try {
-      await work();
+      const txHash = (await work()) ?? undefined;
       if (done) await refresh();
       sync();
-      if (done) showToast(done, "success");
+      if (done) showToast(done, "success", { action: transactionAction(state.dashboardUrl, txHash) });
     } catch (error) {
       showToast(error instanceof Error ? error.message : String(error), "danger");
     } finally {

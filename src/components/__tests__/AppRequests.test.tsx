@@ -16,6 +16,7 @@ const mockOnSettled = jest.fn() as jest.Mock;
 
 jest.mock("../../lib/wallet-context", () => ({
   useWallet: () => ({
+    state: { dashboardUrl: "https://explorer.example/" },
     refresh: mockRefresh, showToast: mockShowToast,
     refreshBalances: mockRefreshBalances, notifyActivityChanged: mockNotifyActivityChanged,
   }),
@@ -212,7 +213,7 @@ describe("AppRequests", () => {
     stateWith({ proposals: [PROPOSAL] });
     const screen = await render(<AppRequests />);
     await fireEvent.press(screen.getByText("Connect"));
-    await waitFor(() => expect(mockShowToast).toHaveBeenCalledWith("App connected.", "success"));
+    await waitFor(() => expect(mockShowToast).toHaveBeenCalledWith("App connected.", "success", {}));
     expect(mockApproveProposal).toHaveBeenCalledWith(3, []);
     expect(mockRefresh).toHaveBeenCalled();
   });
@@ -262,12 +263,22 @@ describe("AppRequests", () => {
     stateWith({ requests: [REQUEST] });
     const screen = await render(<AppRequests />);
     await fireEvent.press(screen.getByText("Approve"));
-    await waitFor(() => expect(mockShowToast).toHaveBeenCalledWith("Request approved.", "success"));
+    await waitFor(() => expect(mockShowToast).toHaveBeenCalledWith("Request approved.", "success", {}));
     expect(mockApproveWalletConnectRequest).toHaveBeenCalledWith(12, { trust: undefined });
 
     mockApproveWalletConnectRequest.mockImplementation(async () => { throw new Error("Node is away"); });
     await fireEvent.press(screen.getByText("Approve"));
     await waitFor(() => expect(mockShowToast).toHaveBeenCalledWith("Node is away", "danger"));
+  });
+
+  it("links to the transaction an approval sent", async () => {
+    stateWith({ requests: [REQUEST] });
+    mockApproveWalletConnectRequest.mockImplementation(async () => "ABC123");
+    const screen = await render(<AppRequests />);
+    await fireEvent.press(screen.getByText("Approve"));
+    await waitFor(() => expect(mockShowToast).toHaveBeenCalledWith("Request approved.", "success", {
+      action: { label: "View transaction", url: "https://explorer.example/explorer/tx/ABC123" },
+    }));
   });
 
   it("reads balances and history again once a site's transaction is through", async () => {
@@ -295,7 +306,7 @@ describe("AppRequests", () => {
       expect(screen.getByText(`Dapp is already connected.\n${day}, ${time}`)).toBeTruthy();
       expect(screen.queryByText("Connect")).toBeNull();
       await fireEvent.press(screen.getByText(answer));
-      await waitFor(() => expect(mockShowToast).toHaveBeenCalledWith("App connected.", "success"));
+      await waitFor(() => expect(mockShowToast).toHaveBeenCalledWith("App connected.", "success", {}));
       expect(mockApproveProposal).toHaveBeenCalledWith(...call);
     });
 

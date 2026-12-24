@@ -39,7 +39,7 @@ function truncateHash(hash: string): string {
   return hash.length > 20 ? `${hash.slice(0, 10)}...${hash.slice(-8)}` : hash;
 }
 
-function transactionAction(dashboardUrl: string | undefined, txHash: string | undefined) {
+export function transactionAction(dashboardUrl: string | undefined, txHash: string | undefined) {
   const url = transactionExplorerUrl(dashboardUrl, txHash);
   return url ? { label: "View transaction", url } : undefined;
 }
