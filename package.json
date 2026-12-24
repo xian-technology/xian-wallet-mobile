@@ -1,6 +1,6 @@
 {
   "name": "xian-wallet-mobile",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "main": "index.ts",
   "scripts": {
     "audit:dependencies": "npm audit --include=dev --audit-level=info",
