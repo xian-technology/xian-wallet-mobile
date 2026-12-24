@@ -103,8 +103,10 @@ function UriEntry({ busy, onPair }: { busy: boolean; onPair: (uri: string) => Pr
         placeholder="wc:..."
         end={<Button title="Paste" variant="secondary" small onPress={() => void Clipboard.getStringAsync().then(setUri)} />}
       />
-      <Button title="Pair" variant="secondary" onPress={() => void pair()} loading={busy} disabled={!uri.trim()} />
-      <Button title="Cancel" variant="ghost" onPress={close} disabled={busy} />
+      <View style={styles.answers}>
+        <Button title="Cancel" variant="secondary" style={styles.answer} onPress={close} disabled={busy} />
+        <Button title="Pair" style={styles.answer} onPress={() => void pair()} loading={busy} disabled={!uri.trim()} />
+      </View>
     </Enter>
   );
 }
@@ -287,6 +289,8 @@ export function AppsScreen() {
 
 const useStyles = themed((colors) => ({
   connect: { gap: 10 },
+  answers: { flexDirection: "row", gap: 10 },
+  answer: { flex: 1 },
   iconFrame: { width: 38, height: 38, borderRadius: 11, overflow: "hidden", alignItems: "center", justifyContent: "center", backgroundColor: colors.sunken },
   icon: { width: 38, height: 38 },
   iconPending: { position: "absolute", opacity: 0 },
