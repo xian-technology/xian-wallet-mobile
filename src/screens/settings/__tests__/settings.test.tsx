@@ -9,6 +9,7 @@ import { AppearanceScreen } from "../AppearanceScreen";
 import { AutoLockScreen } from "../AutoLockScreen";
 import { BackupScreen } from "../BackupScreen";
 import { ContactsScreen } from "../ContactsScreen";
+import { CurrencyScreen } from "../CurrencyScreen";
 import { NetworkFormScreen, NetworksScreen } from "../NetworksScreen";
 import { RemoveWalletScreen } from "../RemoveWalletScreen";
 import { PrivateKeyScreen, RecoveryPhraseScreen } from "../SecretScreens";
@@ -63,7 +64,7 @@ function wallet(state: object = {}, prefs: object = {}) {
       networkPresets: [local, team], activeNetworkId: "local", activeNetworkName: "Local node",
       dashboardUrl: "http://127.0.0.1:8080/", ...state
     },
-    prefs: { theme: "system", phraseUnsaved: false, quickActionsPosition: "top", hideQuickActionLabels: false, autoLockMinutes: 5, ...prefs },
+    prefs: { theme: "system", phraseUnsaved: false, quickActionsPosition: "top", hideQuickActionLabels: false, autoLockMinutes: 5, fiatCurrency: "USD", ...prefs },
     controller, refresh, updatePrefs, setAutoLock, setContacts, showToast
   });
 }
@@ -77,7 +78,7 @@ beforeEach(() => {
 describe("the settings root", () => {
   it.each([
     ["Accounts", "Accounts"], ["Names", "Names"], ["Contacts", "Contacts"], ["Recovery phrase", "RecoveryPhrase"], ["Private key", "PrivateKey"],
-    ["Encrypted backup", "Backup"], ["Hybrid account keys", "HybridKeys"], ["Networks", "Networks"], ["Appearance", "Appearance"], ["Auto-lock", "AutoLock"],
+    ["Encrypted backup", "Backup"], ["Hybrid account keys", "HybridKeys"], ["Networks", "Networks"], ["Appearance", "Appearance"], ["Auto-lock", "AutoLock"], ["Currency", "Currency"],
     ["Remove wallet", "RemoveWallet"]
   ])("leads from %s to its own page", async (row, page) => {
     const screen = await render(<SettingsScreen navigation={nav} route={route()} />);
@@ -88,7 +89,7 @@ describe("the settings root", () => {
   it("shows what is set beside each row", async () => {
     wallet({}, { theme: "dark", phraseUnsaved: true });
     const screen = await render(<SettingsScreen navigation={nav} route={route()} />);
-    for (const value of ["2", "Local node", "Dark", "Not saved yet", "After 5 minutes"]) {
+    for (const value of ["2", "Local node", "Dark", "Not saved yet", "After 5 minutes", "USD"]) {
       expect(screen.getByText(value)).toBeTruthy();
     }
   });
@@ -305,6 +306,19 @@ describe("networks", () => {
     expect(savedState()).toMatchObject({ rpcUrl: "http://rpc.example" });
   });
 
+  it("keeps the dollar token of a network, and forgets one that is cleared", async () => {
+    const saved = () => mockUpdateWalletState.mock.calls.at(-1)![0]({ activeNetworkId: "local", networkPresets: [local, { ...team, dollarToken: "con_old" }] })
+      .networkPresets.find(({ id }: { id: string }) => id === "team").dollarToken;
+    wallet({ networkPresets: [local, { ...team, dollarToken: "con_old" }] });
+    const screen = await render(<NetworkFormScreen navigation={nav} route={route({ id: "team" })} />);
+    await fireEvent.changeText(screen.getByLabelText("Dollar token"), " con_usd ");
+    await fireEvent.press(screen.getByText("Save"));
+    expect(saved()).toBe("con_usd");
+    await fireEvent.changeText(screen.getByLabelText("Dollar token"), "");
+    await fireEvent.press(screen.getByText("Save"));
+    expect(saved()).toBeUndefined();
+  });
+
   it("deletes a network of the user's own, never a built-in one", async () => {
     const own = await render(<NetworkFormScreen navigation={nav} route={route({ id: "team" })} />);
     await fireEvent.press(own.getByText("Delete network"));
@@ -333,6 +347,12 @@ it("sets when the wallet locks itself, and says what never means", async () => {
   wallet({}, { autoLockMinutes: null });
   await screen.rerender(<AutoLockScreen />);
   expect(screen.getByText(/anyone who can open your phone/i)).toBeTruthy();
+});
+
+it("sets the currency of the balance", async () => {
+  const screen = await render(<CurrencyScreen />);
+  await fireEvent.press(screen.getByText("Euro"));
+  expect(updatePrefs).toHaveBeenCalledWith({ fiatCurrency: "EUR" });
 });
 
 it("reminds of an unsaved phrase before the wallet is removed", async () => {

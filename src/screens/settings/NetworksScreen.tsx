@@ -1,11 +1,14 @@
 import React, { useState } from "react";
+import { View } from "react-native";
 import { ConfirmDialog } from "../../components/AppDialog";
 import { Banner } from "../../components/Banner";
 import { Button, IconButton } from "../../components/Button";
 import { Card, Fact } from "../../components/Card";
+import { CODE_INPUT, Input } from "../../components/Input";
 import { EMPTY_NETWORK, NetworkFields, networkFromDraft } from "../../components/NetworkFields";
 import { Group, Row, ToggleRow } from "../../components/Row";
 import { Screen } from "../../components/Screen";
+import { Txt } from "../../components/Txt";
 import { putNetwork, removeNetwork, selectNetwork, type NetworkPreset } from "../../lib/network-presets";
 import { assertRpcTransportAllowed } from "../../lib/network-security";
 import { updateWalletState } from "../../lib/storage";
@@ -67,12 +70,13 @@ export function NetworkFormScreen({ navigation, route }: RootStackScreenProps<"N
   const preset = state.networkPresets.find(({ id }) => id === route.params?.id);
   const isActive = preset !== undefined && preset.id === state.activeNetworkId;
   const [draft, setDraft] = useState({ ...EMPTY_NETWORK, ...preset });
+  const [dollarToken, setDollarToken] = useState(preset?.dollarToken ?? "");
   const [useNow, setUseNow] = useState(preset === undefined);
   const [error, setError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
 
   const save = async () => {
-    const network = { id: preset?.id ?? `custom-${Date.now()}`, ...networkFromDraft(draft) };
+    const network = { id: preset?.id ?? `custom-${Date.now()}`, ...networkFromDraft(draft), dollarToken: dollarToken.trim() || undefined };
     try {
       if (!network.name || !network.rpcUrl) throw new Error("A network needs a name and an RPC URL.");
       assertRpcTransportAllowed(network.rpcUrl, draft.allowInsecureHttp);
@@ -110,6 +114,12 @@ export function NetworkFormScreen({ navigation, route }: RootStackScreenProps<"N
       }
     >
       <NetworkFields draft={draft} onChange={(fields) => setDraft({ ...draft, ...fields })} />
+      <View style={{ gap: 7 }}>
+        <Input {...CODE_INPUT} mono label="Dollar token" value={dollarToken} onChangeText={setDollarToken} placeholder="Optional, e.g. con_usd" />
+        <Txt kind="note" tone="muted">
+          The contract of a token worth one US dollar. Its DEX pool with XIAN gives the price of your balance, so only use a token you trust.
+        </Txt>
+      </View>
       {!isActive && (
         <Group>
           <ToggleRow title="Use this network now" on={useNow} onToggle={() => setUseNow(!useNow)} />

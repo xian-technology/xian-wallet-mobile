@@ -29,6 +29,7 @@ export interface WalletBackupPayload {
     chainId?: string;
     rpcUrl: string;
     dashboardUrl?: string;
+    dollarToken?: string;
     allowInsecureHttp?: boolean;
     builtin?: boolean;
   }>;

@@ -33,6 +33,7 @@ export type RootStackParamList = {
   NetworkForm: { id?: string } | undefined;
   Appearance: undefined;
   AutoLock: undefined;
+  Currency: undefined;
   RemoveWallet: undefined;
   AdvancedTx: undefined;
 };

@@ -34,6 +34,7 @@ import { AppearanceScreen } from "./src/screens/settings/AppearanceScreen";
 import { AutoLockScreen } from "./src/screens/settings/AutoLockScreen";
 import { BackupScreen } from "./src/screens/settings/BackupScreen";
 import { ContactsScreen } from "./src/screens/settings/ContactsScreen";
+import { CurrencyScreen } from "./src/screens/settings/CurrencyScreen";
 import { NamesScreen } from "./src/screens/names/NamesScreen";
 import { HybridKeysScreen } from "./src/screens/settings/HybridKeysScreen";
 import { NetworkFormScreen, NetworksScreen } from "./src/screens/settings/NetworksScreen";
@@ -140,6 +141,7 @@ function AppNavigator() {
       />
       <Stack.Screen name="Appearance" component={AppearanceScreen} />
       <Stack.Screen name="AutoLock" component={AutoLockScreen} options={{ title: "Auto-lock" }} />
+      <Stack.Screen name="Currency" component={CurrencyScreen} />
       <Stack.Screen name="RemoveWallet" component={RemoveWalletScreen} options={{ title: "Remove wallet" }} />
     </Stack.Navigator>
   );

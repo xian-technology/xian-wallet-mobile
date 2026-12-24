@@ -23,6 +23,7 @@ import {
 import { formatBalance } from "../lib/format";
 import { lightTap, mediumTap } from "../lib/haptics";
 import { updateWalletState } from "../lib/storage";
+import { useFiatBalance } from "../lib/use-fiat-balance";
 import { useDexAvailability } from "../lib/use-dex-availability";
 import type { NetworkStatus } from "../lib/use-network-status";
 import { useWallet } from "../lib/wallet-context";
@@ -73,11 +74,16 @@ export function HomeScreen({ navigation }: HomeTabScreenProps<"Home">) {
   const colors = useColors();
   const styles = useStyles();
   const dex = useDexAvailability();
+  const { fiat, currency, toggle: toggleFiat } = useFiatBalance();
   const [refreshing, setRefreshing] = useState(false);
 
   const assets = visibleAssetsForActiveNetwork(state);
   const native = state.watchedAssets.find((asset) => asset.contract === NATIVE);
   const balance = state.assetBalances[NATIVE];
+  const amount = fiat ?? {
+    value: state.balancesLoading && balance == null ? "…" : formatBalance(balance, native?.decimals ?? NATIVE_DECIMALS),
+    unit: "XIAN"
+  };
   const hidden = hiddenAssetCount(state);
   const missing = unavailableAssetCount(state);
   const leftOut = [hidden > 0 && `${hidden} hidden`, missing > 0 && `${missing} not on this network`].filter(Boolean).join(", ");
@@ -125,7 +131,18 @@ export function HomeScreen({ navigation }: HomeTabScreenProps<"Home">) {
       <View style={styles.hero}>
         <Watermark size={250} style={styles.watermark} />
         <Enter key={`${state.publicKey}:${balance}`} style={styles.balance}>
-          <Amount kind="hero" value={state.balancesLoading && balance == null ? "…" : formatBalance(balance, native?.decimals ?? NATIVE_DECIMALS)} unit="XIAN" />
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`${amount.value} ${amount.unit}`}
+            accessibilityHint={`Shows it in ${fiat ? "XIAN" : currency}`}
+            hitSlop={8}
+            onPress={() => {
+              lightTap();
+              void toggleFiat();
+            }}
+          >
+            <Amount kind="hero" {...amount} />
+          </Pressable>
         </Enter>
         <AddressChip address={state.publicKey ?? ""} profile={accountProfile} onPress={() => navigation.navigate("Receive")} />
       </View>

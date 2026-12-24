@@ -88,6 +88,8 @@ export interface StoredWalletState {
     chainId?: string;
     rpcUrl: string;
     dashboardUrl?: string;
+    /** A token worth a dollar on this network: its pool with XIAN gives the price. */
+    dollarToken?: string;
     allowInsecureHttp?: boolean;
     builtin?: boolean;
   }>;

@@ -109,6 +109,7 @@ export function SettingsScreen({ navigation }: HomeTabScreenProps<"Settings">) {
       </Group>
       <Group title="Preferences">
         <Row title="Appearance" icon="droplet" value={THEME_LABELS[prefs.theme]} leads="in" onPress={() => navigation.navigate("Appearance")} />
+        <Row title="Currency" icon="dollar-sign" value={prefs.fiatCurrency} leads="in" onPress={() => navigation.navigate("Currency")} />
       </Group>
       <Group title="About">
         <Row title="Help and guides" icon="book-open" leads="out" onPress={() => void Linking.openURL(DOCS_URL)} />

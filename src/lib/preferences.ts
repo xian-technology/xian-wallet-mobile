@@ -1,5 +1,6 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import type { Theme } from "../theme";
+import type { FiatCurrency } from "./fiat";
 
 const PREFS_KEY = "xian_prefs";
 
@@ -14,6 +15,9 @@ export interface Preferences {
   /** The user has a recovery phrase and has not confirmed saving it. */
   phraseUnsaved: boolean;
   autoLockMinutes: AutoLockMinutes;
+  fiatCurrency: FiatCurrency;
+  /** Home shows the balance in the fiat currency instead of XIAN. */
+  showFiat: boolean;
 }
 
 export const DEFAULT_PREFERENCES: Preferences = {
@@ -22,6 +26,8 @@ export const DEFAULT_PREFERENCES: Preferences = {
   theme: "system",
   phraseUnsaved: false,
   autoLockMinutes: 5,
+  fiatCurrency: "USD",
+  showFiat: false,
 };
 
 export async function loadPreferences(): Promise<Preferences> {

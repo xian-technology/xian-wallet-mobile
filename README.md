@@ -86,11 +86,11 @@ app covers:
 | Flow | Screen / layer | Notes |
 | --- | --- | --- |
 | Create or restore wallet | `Setup` | generates or restores mnemonic-backed wallet state |
-| Lock / unlock | `Lock`, wallet controller | password unlock plus optional biometric unlock with password fallback |
+| Lock / unlock | `Lock`, wallet controller | password unlock plus optional biometric unlock with password fallback; locks itself after the time set in Settings → Auto-lock (5 minutes unless changed, or never) |
 | Receive funds | `Receive` | shows the public address and QR code |
 | Send token transfer | `Send` | estimates chi, submits transfer, refreshes balances |
 | Swap tokens | `Trade` | in-wallet DEX swap through `con_dex` with reserve-based quotes, slippage, deadline, and automatic approval |
-| Inspect balances | `Home`, `TokenDetail` | reads token balances through `@xian-tech/client` |
+| Inspect balances | `Home`, `TokenDetail` | reads token balances through `@xian-tech/client`; a tap on the XIAN balance shows it in the currency chosen in Settings, by the DEX pool of XIAN and the network's dollar token (Settings → Networks). Rates for other currencies than the dollar come from `api.frankfurter.dev` |
 | Review activity | `Activity` | shows indexed history and local pending submissions, including signed private payments |
 | Manage networks | `Settings` → Networks | stores RPC / dashboard presets and switches active network |
 | Advanced contract call | `AdvancedTx` | loads contract methods, validates kwargs JSON, estimates chi, sends tx |

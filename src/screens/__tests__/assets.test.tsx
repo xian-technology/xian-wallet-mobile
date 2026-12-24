@@ -17,6 +17,9 @@ jest.mock("../../lib/storage", () => ({
   loadDexAvailability: () => mockLoadDexAvailability(),
   saveDexAvailability: async () => undefined
 }));
+const mockToggleFiat = jest.fn();
+let mockFiat: { value: string; unit: string } | null = null;
+jest.mock("../../lib/use-fiat-balance", () => ({ useFiatBalance: () => ({ fiat: mockFiat, currency: "EUR", toggle: mockToggleFiat }) }));
 jest.mock("../../lib/dex", () => ({ DEX_ROUTER: "con_dex", dexNetworkKey: () => "local", loadDexSnapshot: () => mockLoadDexSnapshot() }));
 jest.mock("@react-navigation/native", () => ({
   ...jest.requireActual("@react-navigation/native"),
@@ -69,6 +72,16 @@ it.each([
 });
 
 describe("home", () => {
+  it("switches the balance between XIAN and the user's currency at a tap", async () => {
+    const screen = await render(<HomeScreen navigation={navigation} route={{} as never} />);
+    await fireEvent.press(screen.getByRole("button", { name: "1,234.5 XIAN" }));
+    expect(mockToggleFiat).toHaveBeenCalledTimes(1);
+    mockFiat = { value: "≈ 308.63", unit: "EUR" };
+    await screen.rerender(<HomeScreen navigation={navigation} route={{} as never} />);
+    mockFiat = null;
+    expect(screen.getByRole("button", { name: "≈ 308.63 EUR" })).toBeTruthy();
+  });
+
   it("leads to every action, and to a swap only where there is a DEX", async () => {
     const screen = await render(<HomeScreen navigation={navigation} route={{} as never} />);
     await waitFor(() => expect(screen.getByLabelText("Swap").props.accessibilityHint).toBe("No DEX here."));
