@@ -34,10 +34,10 @@ import {
   extractWalletConnectUri,
   getWalletConnectState,
   initializeWalletConnect,
+  openWalletConnectLinks,
   pairWalletConnectUri,
   rejectWalletConnectProposal,
   rejectWalletConnectRequest,
-  startWalletConnectLinking,
   subscribeWalletConnect,
   type DappSessionProposal,
   type DappSessionRequest,
@@ -174,7 +174,10 @@ export function AppsScreen() {
     return unsubscribe;
   }, [syncWalletConnectState]);
 
-  useEffect(() => startWalletConnectLinking(), []);
+  useEffect(
+    () => openWalletConnectLinks((error) => showToast(error instanceof Error ? error.message : String(error), "danger")),
+    [showToast]
+  );
 
   const activeProposal = wcState.proposals[0];
   const activeRequest = wcState.requests[0];

@@ -1,7 +1,7 @@
 // Crypto polyfill must be first import
 import "./src/lib/crypto-polyfill";
 
-import React from "react";
+import React, { useEffect } from "react";
 import { useFonts } from "expo-font";
 import { StatusBar } from "expo-status-bar";
 import { DarkTheme, DefaultTheme, NavigationContainer, type Theme } from "@react-navigation/native";
@@ -9,6 +9,7 @@ import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import { createBottomTabNavigator } from "@react-navigation/bottom-tabs";
 import { initialWindowMetrics, SafeAreaProvider } from "react-native-safe-area-context";
 
+import { watchWalletConnectLinks } from "./src/lib/walletconnect";
 import { WalletProvider, useWallet } from "./src/lib/wallet-context";
 import { AccountSwitcher } from "./src/components/AccountSwitcher";
 import { Icon, type IconName } from "./src/components/Icon";
@@ -74,7 +75,8 @@ function HomeTabs() {
         }}
       />
       <Tab.Screen name="Activity" component={ActivityScreen} options={{ tabBarIcon: tabIcon("clock") }} />
-      <Tab.Screen name="Apps" component={AppsScreen} options={{ tabBarIcon: tabIcon("grid") }} />
+      {/* Not lazy: its questions about connections and signatures have to come up on every page. */}
+      <Tab.Screen name="Apps" component={AppsScreen} options={{ tabBarIcon: tabIcon("grid"), lazy: false }} />
       <Tab.Screen name="Settings" component={SettingsScreen} options={{ tabBarIcon: tabIcon("settings") }} />
     </Tab.Navigator>
   );
@@ -153,6 +155,7 @@ function useNavigationTheme(): Theme {
 export default function App() {
   const [fontsLoaded, fontError] = useFonts(fontAssets);
   const theme = useNavigationTheme();
+  useEffect(() => watchWalletConnectLinks(), []);
   if (!fontsLoaded && !fontError) {
     return null;
   }

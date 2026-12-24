@@ -41,7 +41,7 @@ jest.mock("../../lib/walletconnect", () => ({
   pairWalletConnectUri: (uri: string) => mockPairWalletConnectUri(uri),
   rejectWalletConnectProposal: jest.fn(),
   rejectWalletConnectRequest: jest.fn(),
-  startWalletConnectLinking: jest.fn(() => undefined),
+  openWalletConnectLinks: jest.fn(() => () => undefined),
   subscribeWalletConnect: jest.fn(() => () => undefined),
 }));
 

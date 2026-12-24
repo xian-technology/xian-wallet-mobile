@@ -20,10 +20,17 @@ jest.mock("expo-constants", () => ({
   default: { expoConfig: { extra: { walletConnectProjectId: "test-project" } } },
 }));
 jest.mock("expo-linking", () => ({
-  getInitialURL: jest.fn(async () => null),
-  addEventListener: jest.fn(() => ({ remove: jest.fn() })),
+  getInitialURL: () => mockInitialUrl(),
+  addEventListener: (_event: string, listener: (event: { url: string }) => void) => {
+    mockLinkListener = listener;
+    return { remove: jest.fn() };
+  },
 }));
-jest.mock("@walletconnect/core", () => ({ Core: class {} }));
+const mockCore = jest.fn();
+const mockInitialUrl = jest.fn(async (): Promise<string | null> => null);
+let mockLinkListener: (event: { url: string }) => void = () => undefined;
+const mockPair = jest.fn(async (_input: { uri: string }) => undefined);
+jest.mock("@walletconnect/core", () => ({ Core: class { constructor(options: unknown) { mockCore(options); } } }));
 jest.mock(
   "@walletconnect/jsonrpc-utils",
   () => ({
@@ -42,6 +49,7 @@ jest.mock(
         getActiveSessions: () => ({
           topic: { topic: "topic", peer: { metadata: { name: "Dapp" } } },
         }),
+        pair: (input: { uri: string }) => mockPair(input),
         respondSessionRequest: (input: unknown) => mockRespondSessionRequest(input),
         approveSession: (input: unknown) => mockApproveSession(input),
         rejectSession: (input: unknown) => mockRejectSession(input),
@@ -169,6 +177,8 @@ import {
   approveWalletConnectRequest,
   getWalletConnectState,
   initializeWalletConnect,
+  openWalletConnectLinks,
+  watchWalletConnectLinks,
   rejectWalletConnectProposal,
   rejectWalletConnectRequest,
 } from "../walletconnect";
@@ -231,6 +241,49 @@ async function queueSendCall(
   }
   throw new Error("request was not queued");
 }
+
+describe("links from apps", () => {
+  const link = (topic: string) => `xianwallet://wc?uri=${encodeURIComponent(`wc:${topic}@2?symKey=ab`)}`;
+  beforeEach(() => { mockPair.mockClear(); });
+
+  it("waits with a link until the wallet is unlocked", async () => {
+    mockInitialUrl.mockResolvedValueOnce(link("start"));
+    const stopWatching = watchWalletConnectLinks();
+    await flush();
+    mockLinkListener({ url: link("later") });
+    await flush();
+    expect(mockPair).not.toHaveBeenCalled();
+
+    const lock = openWalletConnectLinks(jest.fn());
+    await flush();
+    expect(mockPair.mock.calls).toEqual([[{ uri: "wc:later@2?symKey=ab" }]]);
+
+    lock();
+    openWalletConnectLinks(jest.fn())();
+    await flush();
+    expect(mockPair).toHaveBeenCalledTimes(1);
+    stopWatching();
+  });
+
+  it("opens a link at once in an unlocked wallet, and reports a failure", async () => {
+    const failed = jest.fn();
+    const stopWatching = watchWalletConnectLinks();
+    const lock = openWalletConnectLinks(failed);
+    mockPair.mockRejectedValueOnce(new Error("Pairing expired"));
+    mockLinkListener({ url: link("now") });
+    await flush();
+
+    expect(mockPair).toHaveBeenCalledWith({ uri: "wc:now@2?symKey=ab" });
+    expect(failed).toHaveBeenCalledWith(new Error("Pairing expired"));
+    lock();
+    stopWatching();
+  });
+});
+
+it("sends WalletConnect no usage statistics", async () => {
+  await initializeWalletConnect();
+  expect(mockCore).toHaveBeenCalledWith({ projectId: "test-project", telemetryEnabled: false });
+});
 
 describe("WalletConnect request resolution", () => {
   beforeEach(() => {

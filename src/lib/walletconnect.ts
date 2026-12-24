@@ -137,8 +137,6 @@ const subscribers = new Set<() => void>();
 let walletKitPromise: Promise<WalletKitClient> | null = null;
 let walletKit: WalletKitClient | null = null;
 let listenersAttached = false;
-let linkingAttached = false;
-let linkingSubscription: { remove(): void } | null = null;
 let proposals: DappSessionProposal[] = [];
 let requests: DappSessionRequest[] = [];
 // Proposals whose approval or rejection is underway; same rule as requests.
@@ -980,30 +978,30 @@ export async function handleWalletConnectLink(url: string): Promise<boolean> {
   return true;
 }
 
-export function startWalletConnectLinking(): () => void {
-  if (linkingAttached) {
-    return () => undefined;
-  }
+/** The last link that no unlocked wallet has opened yet. */
+let waitingLink: string | null = null;
+let openLink: ((url: string) => void) | null = null;
 
-  linkingAttached = true;
-  void Linking.getInitialURL().then(async (url) => {
-    if (url) {
-      try {
-        await handleWalletConnectLink(url);
-      } catch {
-        // The Apps screen will surface pairing errors when the user retries.
-      }
-    }
+/** Notices links from apps for as long as the wallet runs, also while it is locked. */
+export function watchWalletConnectLinks(): () => void {
+  const arrived = (url: string) => {
+    if (openLink) openLink(url);
+    else waitingLink = url;
+  };
+  void Linking.getInitialURL().then((url) => {
+    if (url) arrived(url);
   });
+  const subscription = Linking.addEventListener("url", ({ url }) => arrived(url));
+  return () => subscription.remove();
+}
 
-  linkingSubscription = Linking.addEventListener("url", ({ url }) => {
-    void handleWalletConnectLink(url).catch(() => undefined);
-  });
-
+/** Opens links, the waiting one first, until the returned function is called. */
+export function openWalletConnectLinks(onError: (error: unknown) => void): () => void {
+  openLink = (url) => void handleWalletConnectLink(url).catch(onError);
+  if (waitingLink) openLink(waitingLink);
+  waitingLink = null;
   return () => {
-    linkingAttached = false;
-    linkingSubscription?.remove();
-    linkingSubscription = null;
+    openLink = null;
   };
 }
 
