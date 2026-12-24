@@ -83,14 +83,38 @@ function ConnectedAppIcon({ session }: { session: WalletConnectSessionSummary })
   );
 }
 
+/** The way in for a phone that cannot scan the code: closed until asked for. */
+function UriEntry({ busy, onPair }: { busy: boolean; onPair: (uri: string) => Promise<boolean> }) {
+  const styles = useStyles();
+  const [uri, setUri] = useState<string | null>(null);
+  const close = () => setUri(null);
+  if (uri === null) {
+    return <Button title="Paste WalletConnect URI" variant="ghost" onPress={() => setUri("")} />;
+  }
+  const pair = async () => { if (await onPair(uri)) close(); };
+  return (
+    <Enter style={styles.connect}>
+      <Input
+        {...CODE_INPUT}
+        mono
+        label="WalletConnect URI"
+        value={uri}
+        onChangeText={setUri}
+        placeholder="wc:..."
+        end={<Button title="Paste" variant="secondary" small onPress={() => void Clipboard.getStringAsync().then(setUri)} />}
+      />
+      <Button title="Pair" variant="secondary" onPress={() => void pair()} loading={busy} disabled={!uri.trim()} />
+      <Button title="Cancel" variant="ghost" onPress={close} disabled={busy} />
+    </Enter>
+  );
+}
+
 export function AppsScreen() {
   const styles = useStyles();
   const { state, refresh, showToast } = useWallet();
   const [wcState, syncWalletConnectState] = useWalletConnect();
-  const [uri, setUri] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const [scannerVisible, setScannerVisible] = useState(false);
-  const [manualPairingVisible, setManualPairingVisible] = useState(false);
   const [scanned, setScanned] = useState(false);
   const [disconnecting, setDisconnecting] = useState<WalletConnectSessionSummary | null>(null);
   const [cameraPermission, requestCameraPermission] = useCameraPermissions();
@@ -105,10 +129,6 @@ export function AppsScreen() {
     [state.trustedDappPolicies, wcState.sessions]
   );
 
-  async function pasteUri(): Promise<void> {
-    setUri(await Clipboard.getStringAsync());
-  }
-
   async function pairValue(value: string): Promise<boolean> {
     const pairingUri = extractWalletConnectUri(value);
     if (!pairingUri) {
@@ -119,7 +139,6 @@ export function AppsScreen() {
     setBusy("pair");
     try {
       await pairWalletConnectUri(pairingUri);
-      setUri("");
       syncWalletConnectState();
       showToast("Pairing started.", "success");
       return true;
@@ -129,10 +148,6 @@ export function AppsScreen() {
     } finally {
       setBusy(null);
     }
-  }
-
-  async function pair(): Promise<void> {
-    await pairValue(uri);
   }
 
   async function openScanner(): Promise<void> {
@@ -214,22 +229,7 @@ export function AppsScreen() {
       {wcState.configured && (
         <View style={styles.connect}>
           <Button title="Scan QR" icon="maximize" onPress={() => void openScanner()} />
-          {manualPairingVisible ? (
-            <Enter style={styles.connect}>
-              <Input
-                {...CODE_INPUT}
-                mono
-                label="WalletConnect URI"
-                value={uri}
-                onChangeText={setUri}
-                placeholder="wc:..."
-                end={<Button title="Paste" variant="secondary" small onPress={() => void pasteUri()} />}
-              />
-              <Button title="Pair" variant="secondary" onPress={() => void pair()} loading={busy === "pair"} disabled={!uri.trim()} />
-            </Enter>
-          ) : (
-            <Button title="Paste WalletConnect URI" variant="ghost" onPress={() => setManualPairingVisible(true)} />
-          )}
+          <UriEntry busy={busy === "pair"} onPair={pairValue} />
         </View>
       )}
 

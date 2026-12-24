@@ -78,6 +78,30 @@ describe("AppsScreen", () => {
     await fireEvent.press(screen.getByText("Pair"));
 
     await waitFor(() => expect(mockPairWalletConnectUri).toHaveBeenCalledWith("wc:test-topic@2"));
+    // Done: the entry closes by itself.
+    await waitFor(() => expect(screen.queryByPlaceholderText("wc:...")).toBeNull());
+  });
+
+  it("closes the URI entry on Cancel and forgets what was in it", async () => {
+    const screen = await render(<AppsScreen />);
+    await fireEvent.press(screen.getByText("Paste WalletConnect URI"));
+    await fireEvent.changeText(screen.getByPlaceholderText("wc:..."), "wc:old-topic@2");
+    await fireEvent.press(screen.getByText("Cancel"));
+    expect(screen.queryByPlaceholderText("wc:...")).toBeNull();
+    expect(mockPairWalletConnectUri).not.toHaveBeenCalled();
+
+    await fireEvent.press(screen.getByText("Paste WalletConnect URI"));
+    expect(screen.getByPlaceholderText("wc:...").props.value).toBe("");
+  });
+
+  it("keeps the URI for another try when pairing fails", async () => {
+    mockPairWalletConnectUri.mockImplementation(async () => { throw new Error("The code has expired."); });
+    const screen = await render(<AppsScreen />);
+    await fireEvent.press(screen.getByText("Paste WalletConnect URI"));
+    await fireEvent.changeText(screen.getByPlaceholderText("wc:..."), "wc:old-topic@2");
+    await fireEvent.press(screen.getByText("Pair"));
+    await waitFor(() => expect(mockShowToast).toHaveBeenCalledWith("The code has expired.", "danger"));
+    expect(screen.getByPlaceholderText("wc:...").props.value).toBe("wc:old-topic@2");
   });
 
   it("lists connected apps and disconnects one after a yes", async () => {
