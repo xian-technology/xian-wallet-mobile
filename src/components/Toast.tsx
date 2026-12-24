@@ -41,6 +41,11 @@ export function Toast({ message, tone = "info", detail, action, icon = tone, onD
     return () => clearTimeout(timer);
   }, [shown, onDismiss, duration, message, tone, detail, action?.label, action?.url, icon]);
 
+  const press = () => {
+    if (action) void Linking.openURL(action.url);
+    onDismiss();
+  };
+
   const iconColor = { success: colors.ok, danger: colors.danger, warning: colors.warning, info: colors.ink }[tone];
 
   return (
@@ -55,16 +60,17 @@ export function Toast({ message, tone = "info", detail, action, icon = tone, onD
         }
       ]}
     >
-      <Pressable accessibilityHint="Dismisses this message" onPress={onDismiss} style={styles.inner}>
+      <Pressable
+        accessibilityRole={action ? "link" : undefined}
+        accessibilityHint={action ? undefined : "Dismisses this message"}
+        onPress={press}
+        style={styles.inner}
+      >
         {icon !== "none" && <Icon name={ICONS[icon]} size={18} color={iconColor} style={styles.icon} />}
         <View style={styles.text}>
           <Txt kind="label">{message}</Txt>
           {detail ? <Txt kind="note" tone="muted" numberOfLines={4}>{detail}</Txt> : null}
-          {action ? (
-            <Txt kind="note" accessibilityRole="link" style={styles.link} onPress={() => void Linking.openURL(action.url)}>
-              {action.label}
-            </Txt>
-          ) : null}
+          {action ? <Txt kind="note" style={styles.link}>{action.label}</Txt> : null}
         </View>
       </Pressable>
     </Animated.View>

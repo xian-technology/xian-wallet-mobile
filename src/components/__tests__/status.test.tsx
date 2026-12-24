@@ -44,22 +44,36 @@ describe("a toast", () => {
     }
   });
 
-  it("leaves by itself, or when pressed, and opens its link", async () => {
+  it("leaves by itself, or when pressed", async () => {
     jest.useFakeTimers();
     try {
       const onDismiss = jest.fn();
       const open = jest.spyOn(Linking, "openURL").mockResolvedValue(true);
+      const screen = await render(<Toast message="Copied" tone="success" onDismiss={onDismiss} />);
+      await fireEvent.press(screen.getByText("Copied"));
+      expect(onDismiss).toHaveBeenCalledTimes(1);
+      expect(open).not.toHaveBeenCalled();
+      expect(screen.queryByRole("link")).toBeNull();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it.each(["Sent", "ABCD", "View"])("with a link opens it wherever it is pressed (%s), and leaves", async (part) => {
+    jest.useFakeTimers();
+    try {
+      const onDismiss = jest.fn();
+      const open = jest.spyOn(Linking, "openURL").mockClear().mockResolvedValue(true);
       const screen = await render(
         <Toast message="Sent" detail="ABCD" tone="success" action={{ label: "View", url: "https://explorer.example/tx" }} onDismiss={onDismiss} />
       );
-      expect(screen.getByText("ABCD")).toBeTruthy();
-      await fireEvent.press(screen.getByText("View"));
-      expect(open).toHaveBeenCalledWith("https://explorer.example/tx");
       await act(async () => { await jest.advanceTimersByTimeAsync(5900); });
       expect(onDismiss).not.toHaveBeenCalled();
-      await act(async () => { await jest.advanceTimersByTimeAsync(600); });
+      await fireEvent.press(screen.getByText(part));
+      expect(open.mock.calls).toEqual([["https://explorer.example/tx"]]);
       expect(onDismiss).toHaveBeenCalledTimes(1);
-      await fireEvent.press(screen.getByText("Sent"));
+      expect(screen.getAllByRole("link")).toHaveLength(1);
+      await act(async () => { await jest.advanceTimersByTimeAsync(600); });
       expect(onDismiss).toHaveBeenCalledTimes(2);
     } finally {
       jest.useRealTimers();
