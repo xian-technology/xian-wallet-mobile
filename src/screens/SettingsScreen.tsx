@@ -6,6 +6,7 @@ import { Group, Row, ToggleRow } from "../components/Row";
 import { Screen } from "../components/Screen";
 import { Seal } from "../components/Seal";
 import { Txt } from "../components/Txt";
+import { WalletConnectLicense } from "../components/WalletConnectLicense";
 import { getBiometricStatus, type BiometricStatus } from "../lib/biometrics";
 import { useTask } from "../lib/use-task";
 import { useWallet } from "../lib/wallet-context";
@@ -110,6 +111,7 @@ export function SettingsScreen({ navigation }: HomeTabScreenProps<"Settings">) {
       </Group>
       <Group title="About">
         <Row title="Help and guides" icon="book-open" leads="out" onPress={() => void Linking.openURL(DOCS_URL)} />
+        <WalletConnectLicense />
       </Group>
       <View style={{ gap: 4 }}>
         <Button title="Lock wallet" icon="lock" variant="secondary" loading={busy} onPress={() => void lock()} />

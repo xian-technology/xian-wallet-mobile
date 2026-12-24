@@ -256,6 +256,13 @@ npm run ios
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — mobile wallet component boundaries and runtime flow
 - [docs/BACKLOG.md](docs/BACKLOG.md) — repo-local follow-ups
 
+## License
+
+MIT. The WalletConnect client in the app is under the WalletConnect Community
+License: Portions © 2025 Reown, Inc. All Rights Reserved. The app shows its
+text under Settings, WalletConnect license; `src/lib/walletconnect-license.ts`
+holds it, and a test compares it with the installed version.
+
 ## Hybrid Xian accounts
 
 In Settings, Hybrid account keys can create a native hybrid account, enroll an eligible existing address, rotate keys, or recover using an offline master backup. Save and reopen the encrypted master backup with a password of at least 12 characters before submission. Fund the displayed native address for the transition fee on metered networks. Check the status on the selected chain and activate the confirmed account. Keep the master offline. An active credential can spend funds. Rotation and recovery both require the current recovery credential from the encrypted master or recovery backup.

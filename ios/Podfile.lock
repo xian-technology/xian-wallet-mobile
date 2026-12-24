@@ -157,7 +157,7 @@ PODS:
     - React-utils
     - ReactNativeDependencies
     - Yoga
-  - React-Core-prebuilt (0.86.0):
+  - React-Core-prebuilt (0.86.3):
     - ReactNativeDependencies
   - React-Core/CoreModulesHeaders (0.86.3):
     - hermes-engine
@@ -1538,7 +1538,7 @@ PODS:
     - ReactCommon/turbomodule/core
     - ReactNativeDependencies
     - Yoga
-  - react-native-compat (2.23.10):
+  - react-native-compat (2.26.2):
     - hermes-engine
     - RCTRequired
     - RCTTypeSafety
@@ -1560,7 +1560,7 @@ PODS:
     - ReactCommon/turbomodule/core
     - ReactNativeDependencies
     - Yoga
-    - YttriumWrapper (= 0.10.54)
+    - YttriumWrapper (= 0.10.59)
   - react-native-get-random-values (2.0.0):
     - hermes-engine
     - RCTRequired
@@ -2166,7 +2166,7 @@ PODS:
   - XianKeyDerivation (1.0.0):
     - ExpoModulesCore
   - Yoga (0.0.0)
-  - YttriumWrapper (0.10.54)
+  - YttriumWrapper (0.10.59)
   - ZXingObjC/Core (3.6.9)
   - ZXingObjC/OneD (3.6.9):
     - ZXingObjC/Core
@@ -2525,7 +2525,7 @@ SPEC CHECKSUMS:
   React: 52dce66f71097ed7a4968673d95eeb8095ded74e
   React-callinvoker: afa0525ab27f4ffbb4c377f855fe9368edb099bc
   React-Core: cf199e1dcc940a9b96d87e05e72e4b9b863a1eb8
-  React-Core-prebuilt: 13924a267683b3d6fa4bde9c80380becf83a9c5c
+  React-Core-prebuilt: 125b040461c34b44babc54cb7f0730b2d97de6d2
   React-CoreModules: ad6bb884411a7687d70350fa49535929e66985f9
   React-cxxreact: 018b72ea4d3cd0dd19687df485395484a48e3377
   React-debug: d06757ac6c78b84af0c31e513a83662d6b8d0ac7
@@ -2554,7 +2554,7 @@ SPEC CHECKSUMS:
   React-Mapbuffer: 753b6243c262b450bfb600d5ff9cd217e202aba4
   React-microtasksnativemodule: a17ad91dc2ffce239f04c3cde399e572bb9ae2ce
   React-mutationobservernativemodule: 8c55b94d65d5a91e864625f33e3cc46844e92868
-  react-native-compat: 7519379c51d6463c3a39b1fc7a685216efdd5945
+  react-native-compat: 21fcf99555c675911147e9c20a455125d7a4a47e
   react-native-get-random-values: a960b9000024e5faf6ee463a6a0bf42485dffcf1
   react-native-netinfo: 723f91aea0c7b4a8701bc1ede8fc162c8b1cf282
   react-native-safe-area-context: c1eb308f4b36372a4de4b3bdaa8ed695ec3dd461
@@ -2597,7 +2597,7 @@ SPEC CHECKSUMS:
   RNSVG: ffe18ba0e8fbad864bf22d6f0060a4ee88ec9bf3
   XianKeyDerivation: fa2304c111e24ba748cbf9b60bd92e433e1e2ec4
   Yoga: 18b74b3ade30bebc1904004dfaceae1dd02a330a
-  YttriumWrapper: 850d3c5bfa7815ad9962591ff3c1b289039266f2
+  YttriumWrapper: 64983f0edbf609b800ac3074010224fc5341aaeb
   ZXingObjC: 8898711ab495761b2dbbdec76d90164a6d7e14c5
 
 PODFILE CHECKSUM: 95ecbe23c016be37f9a2104ea1ab75db0782ff13

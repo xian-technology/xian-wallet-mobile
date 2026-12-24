@@ -877,7 +877,7 @@ export async function initializeWalletConnect(): Promise<void> {
   }
 
   walletKitPromise = (async () => {
-    const core = new Core({ projectId });
+    const core = new Core({ projectId, telemetryEnabled: false });
     const client = await WalletKit.init({
       core,
       metadata: {

@@ -22,12 +22,12 @@
     "@react-navigation/elements": "^2.9.49",
     "@react-navigation/native": "^7.1.33",
     "@react-navigation/native-stack": "^7.14.5",
-    "@reown/walletkit": "^1.5.5",
+    "@reown/walletkit": "1.7.0",
     "@scure/bip39": "^2.2.0",
-    "@walletconnect/core": "^2.23.9",
+    "@walletconnect/core": "2.26.2",
     "@walletconnect/jsonrpc-utils": "^1.0.8",
-    "@walletconnect/react-native-compat": "^2.23.9",
-    "@walletconnect/utils": "^2.23.9",
+    "@walletconnect/react-native-compat": "2.26.2",
+    "@walletconnect/utils": "2.26.2",
     "@xian-tech/client": "file:../xian-js/packages/client",
     "@xian-tech/dex": "file:../xian-js/packages/dex",
     "@xian-tech/provider": "file:../xian-js/packages/provider",
@@ -68,6 +68,10 @@
   },
   "private": true,
   "overrides": {
+    "@walletconnect/core": "$@walletconnect/core",
+    "@walletconnect/sign-client": "2.26.2",
+    "@walletconnect/types": "2.26.2",
+    "@walletconnect/utils": "$@walletconnect/utils",
     "@expo/fingerprint": {
       "minimatch": "^11.0.10"
     },
