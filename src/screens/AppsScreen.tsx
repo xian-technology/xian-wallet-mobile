@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { Image, View } from "react-native";
+import { View } from "react-native";
 import * as Clipboard from "expo-clipboard";
 import {
   CameraView,
@@ -11,6 +11,7 @@ import { ConfirmDialog } from "../components/AppDialog";
 import { Banner, Empty } from "../components/Banner";
 import { Button, IconButton } from "../components/Button";
 import { CODE_INPUT, Input } from "../components/Input";
+import { Logo } from "../components/Logo";
 import { Enter } from "../components/motion";
 import { Group, Row } from "../components/Row";
 import { Screen } from "../components/Screen";
@@ -58,27 +59,9 @@ function sessionInitial(session: WalletConnectSessionSummary): string {
 
 function ConnectedAppIcon({ session }: { session: WalletConnectSessionSummary }) {
   const styles = useStyles();
-  const [imageFailed, setImageFailed] = useState(false);
-  const [imageLoaded, setImageLoaded] = useState(false);
-
-  useEffect(() => {
-    setImageFailed(false);
-    setImageLoaded(false);
-  }, [session.icon]);
-
   return (
     <View style={styles.iconFrame}>
-      {!imageLoaded || imageFailed ? (
-        <Txt kind="title">{sessionInitial(session)}</Txt>
-      ) : null}
-      {session.icon && !imageFailed ? (
-        <Image
-          source={{ uri: session.icon }}
-          style={[styles.icon, imageLoaded ? null : styles.iconPending]}
-          onLoad={() => setImageLoaded(true)}
-          onError={() => setImageFailed(true)}
-        />
-      ) : null}
+      <Logo uri={session.icon} size={38} fallback={<View style={styles.iconLetter}><Txt kind="title">{sessionInitial(session)}</Txt></View>} />
     </View>
   );
 }
@@ -291,8 +274,7 @@ const useStyles = themed((colors) => ({
   connect: { gap: 10 },
   answers: { flexDirection: "row", gap: 10 },
   answer: { flex: 1 },
-  iconFrame: { width: 38, height: 38, borderRadius: 11, overflow: "hidden", alignItems: "center", justifyContent: "center", backgroundColor: colors.sunken },
-  icon: { width: 38, height: 38 },
-  iconPending: { position: "absolute", opacity: 0 },
+  iconFrame: { width: 38, height: 38, borderRadius: 11, overflow: "hidden", backgroundColor: colors.sunken },
+  iconLetter: { flex: 1, alignItems: "center", justifyContent: "center" },
   camera: { height: 320, borderRadius: RADIUS, overflow: "hidden" }
 }));

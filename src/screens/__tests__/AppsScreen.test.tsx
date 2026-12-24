@@ -119,6 +119,16 @@ describe("AppsScreen", () => {
     expect(mockDisconnect).toHaveBeenCalledWith("topic-1");
   });
 
+  it("shows the icon a site sent, and its letter until then", async () => {
+    mockGetWalletConnectState.mockImplementation(() => ({
+      configured: true, proposals: [], requests: [],
+      sessions: [{ topic: "a", name: "Xian DAO", url: "https://dao.example", icon: "https://dao.example/icon.png", accounts: [], chains: [] }],
+    }));
+    const screen = await render(<AppsScreen />);
+    expect(screen.getByText("X")).toBeTruthy();
+    expect(screen.getByTestId("logo-image", { includeHiddenElements: true }).props.source).toEqual({ uri: "https://dao.example/icon.png" });
+  });
+
   it("tells two connections of one site apart", async () => {
     const at = (hour: number) => new Date(new Date().setHours(hour, 5, 0, 0)).getTime();
     const time = (hour: number) => new Date(at(hour)).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });

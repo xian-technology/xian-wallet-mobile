@@ -15,8 +15,8 @@ const dataImage = "data:image/png;base64,iVBORw0KGgo=";
 const rendered = async (icon: string, tracked: boolean) => {
   const screen = await render(<TokenAvatar contract="con_token" symbol="TOK" icon={icon} tracked={tracked} />);
   return {
-    image: screen.queryAllByTestId("token-logo-image").map((node) => node.props.source?.uri),
-    svgXml: screen.queryAllByTestId("token-logo-svg").length,
+    image: screen.queryAllByTestId("logo-image", { includeHiddenElements: true }).map((node) => node.props.source?.uri),
+    svgXml: screen.queryAllByTestId("logo-svg").length,
     letter: screen.queryByText("T") !== null,
   };
 };

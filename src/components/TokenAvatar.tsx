@@ -1,24 +1,9 @@
 import React from "react";
-import {
-  Image,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
-import { SvgUri, SvgXml } from "react-native-svg";
+import { StyleSheet, Text, View } from "react-native";
 
 import { fonts, PAPER } from "../theme";
+import { isInlineSvg, Logo } from "./Logo";
 import { Seal } from "./Seal";
-
-function isInlineSvg(value: string): boolean {
-  const trimmed = value.trim();
-  return trimmed.startsWith("<svg") || trimmed.startsWith("<?xml");
-}
-
-function isSvgUri(value: string): boolean {
-  const trimmed = value.trim().toLowerCase();
-  return trimmed.startsWith("data:image/svg+xml") || /\.svg(?:[?#].*)?$/.test(trimmed);
-}
 
 /**
  * The logo to load, or undefined for the letter avatar. A logo is a URL or SVG
@@ -55,33 +40,20 @@ export function TokenAvatar({ contract, symbol, icon, tracked, size = 38 }: {
   tracked: boolean;
   size?: number;
 }) {
-  const logo = tokenLogo(icon, tracked);
-  const [failed, setFailed] = React.useState(false);
-  React.useEffect(() => setFailed(false), [logo]);
-
   if (contract === "currency") {
     return <Seal size={size} round />;
   }
   const circle = { width: size, height: size, borderRadius: size / 2 };
-  if (!logo || failed) {
-    return (
-      <View style={[styles.circle, circle, { backgroundColor: assetColor(contract) }]}>
-        <Text allowFontScaling={false} style={{ color: PAPER, fontFamily: fonts.semiBold, fontSize: size * 0.42 }}>
-          {(symbol || contract).charAt(0).toUpperCase()}
-        </Text>
-      </View>
-    );
-  }
-  const image = { width: size, height: size, onError: () => setFailed(true) };
+  const letter = (
+    <View style={[styles.circle, circle, { backgroundColor: assetColor(contract) }]}>
+      <Text allowFontScaling={false} style={{ color: PAPER, fontFamily: fonts.semiBold, fontSize: size * 0.42 }}>
+        {(symbol || contract).charAt(0).toUpperCase()}
+      </Text>
+    </View>
+  );
   return (
     <View style={[styles.circle, circle]}>
-      {isInlineSvg(logo) ? (
-        <SvgXml testID="token-logo-svg" xml={logo} {...image} />
-      ) : isSvgUri(logo) ? (
-        <SvgUri testID="token-logo-svg-uri" uri={logo} {...image} />
-      ) : (
-        <Image testID="token-logo-image" source={{ uri: logo }} style={circle} resizeMode="contain" onError={image.onError} />
-      )}
+      <Logo uri={tokenLogo(icon, tracked)} size={size} fallback={letter} />
     </View>
   );
 }
