@@ -2,6 +2,7 @@ import React from "react";
 import { Banner } from "../../components/Banner";
 import { Button } from "../../components/Button";
 import { Screen } from "../../components/Screen";
+import { removeWallet } from "../../lib/remove-wallet";
 import { useTask } from "../../lib/use-task";
 import { useWallet } from "../../lib/wallet-context";
 import type { RootStackScreenProps } from "../../navigation/types";
@@ -19,7 +20,7 @@ export function RemoveWalletScreen({ navigation }: RootStackScreenProps<"RemoveW
             variant="danger"
             loading={busy}
             onPress={() => void run(async () => {
-              await controller?.removeWallet();
+              await removeWallet(controller);
               await refresh();
             })}
           />

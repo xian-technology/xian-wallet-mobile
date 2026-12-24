@@ -9,6 +9,7 @@ import { Pulse } from "../components/motion";
 import { Screen, useInsets } from "../components/Screen";
 import { Seal, Watermark } from "../components/Seal";
 import { Txt } from "../components/Txt";
+import { removeWallet } from "../lib/remove-wallet";
 import { useWallet } from "../lib/wallet-context";
 import { errorTap, successTap } from "../lib/haptics";
 import { getBiometricStatus } from "../lib/biometrics";
@@ -128,11 +129,10 @@ export function LockScreen() {
     void handleBiometricUnlock();
   }, [biometricChecked, biometricLoading, handleBiometricUnlock, useBiometricOnly, waitsForTap]);
 
-  const removeWallet = async () => {
-    if (!controller) return;
+  const confirmRemoval = async () => {
     setRemoving(true);
     try {
-      await controller.removeWallet();
+      await removeWallet(controller);
       setConfirmRemove(false);
       await refresh();
     } finally {
@@ -194,7 +194,7 @@ export function LockScreen() {
         confirmTitle="Remove"
         loading={removing}
         onCancel={() => setConfirmRemove(false)}
-        onConfirm={() => void removeWallet()}
+        onConfirm={() => void confirmRemoval()}
       />
     </View>
   );

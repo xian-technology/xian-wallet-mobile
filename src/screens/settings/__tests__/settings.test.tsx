@@ -19,6 +19,8 @@ const mockGoBack = jest.fn();
 const mockBiometrics = jest.fn();
 const mockUpdateWalletState = jest.fn();
 
+const mockEndSessions = jest.fn(async () => undefined);
+jest.mock("../../../lib/walletconnect", () => ({ endOrphanedSessions: () => mockEndSessions() }));
 jest.mock("../../../lib/wallet-context", () => ({ useWallet: () => mockUseWallet() }));
 jest.mock("../../../lib/biometrics", () => ({ getBiometricStatus: () => mockBiometrics() }));
 jest.mock("../../../lib/storage", () => ({ updateWalletState: (update: unknown) => mockUpdateWalletState(update) }));
@@ -365,4 +367,5 @@ it("reminds of an unsaved phrase before the wallet is removed", async () => {
   expect(controller.removeWallet).not.toHaveBeenCalled();
   await fireEvent.press(screen.getByText("Remove wallet"));
   await waitFor(() => expect(controller.removeWallet).toHaveBeenCalledTimes(1));
+  expect(mockEndSessions).toHaveBeenCalledTimes(1);
 });

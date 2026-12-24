@@ -911,6 +911,7 @@ export async function initializeWalletConnect(): Promise<void> {
     });
     walletKit = client;
     attachListeners(client);
+    void endSessionsWithoutWallet(client).catch(() => undefined);
     emitChange();
     return client;
   })();
@@ -1162,6 +1163,21 @@ export async function rejectWalletConnectRequest(id: number): Promise<void> {
   } finally {
     finishPendingRequest(id);
   }
+}
+
+/** A session belongs to the wallet that approved it: without that wallet nobody can answer it. */
+async function endSessionsWithoutWallet(client: WalletKitClient): Promise<void> {
+  const topics = Object.keys(client.getActiveSessions());
+  const known = new Set((await loadWalletState())?.connectedOrigins);
+  await Promise.allSettled(
+    topics.filter((topic) => !known.has(wcOrigin(topic))).map(disconnectWalletConnectSession)
+  );
+}
+
+/** Ends the sessions of a wallet that was removed or replaced. */
+export async function endOrphanedSessions(): Promise<void> {
+  await initializeWalletConnect();
+  if (walletKit) await endSessionsWithoutWallet(walletKit);
 }
 
 export async function disconnectWalletConnectSession(topic: string): Promise<void> {

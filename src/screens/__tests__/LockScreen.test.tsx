@@ -5,6 +5,8 @@ import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 const mockUseWallet = jest.fn() as jest.Mock;
 const mockGetBiometricStatus = jest.fn() as jest.Mock;
 
+const mockEndSessions = jest.fn(async () => undefined);
+jest.mock("../../lib/walletconnect", () => ({ endOrphanedSessions: () => mockEndSessions() }));
 jest.mock("../../lib/wallet-context", () => ({
   useWallet: () => mockUseWallet(),
 }));
@@ -63,6 +65,18 @@ describe("LockScreen", () => {
     expect(screen.queryByText("Unlock with Fingerprint")).toBeNull();
     expect(mockUnlock).not.toHaveBeenCalled();
     expect(mockRefresh).toHaveBeenCalled();
+  });
+
+  it("removes the wallet and its connections for who forgot the password", async () => {
+    mockIsBiometricUnlockEnabled.mockImplementation(async () => false);
+    const screen = await render(<LockScreen />);
+    await fireEvent.press(await screen.findByText("Forgot your password?"));
+    expect(mockRemoveWallet).not.toHaveBeenCalled();
+    mockRefresh.mockClear();
+    await fireEvent.press(screen.getByText("Remove"));
+    await waitFor(() => expect(mockRefresh).toHaveBeenCalledTimes(1));
+    expect(mockRemoveWallet).toHaveBeenCalledTimes(1);
+    expect(mockEndSessions).toHaveBeenCalledTimes(1);
   });
 
   // Whoever locks the wallet still looks at the phone: a face would open it again at once.

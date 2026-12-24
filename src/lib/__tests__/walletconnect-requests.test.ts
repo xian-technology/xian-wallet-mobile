@@ -13,6 +13,7 @@ const mockEstimateChi = jest.fn() as jest.Mock;
 const mockApproveSession = jest.fn() as jest.Mock;
 const mockRejectSession = jest.fn() as jest.Mock;
 const mockDisconnectSession = jest.fn(async (_input: { topic: string }) => undefined);
+let mockOtherSessions: Record<string, object> = {};
 const mockReceiptWithin = jest.fn(async (..._args: unknown[]): Promise<unknown> => null);
 const APPROVED_AT = Date.UTC(2026, 11, 24, 16, 56);
 const mockExpiry = APPROVED_AT / 1000 + 7 * 24 * 3600;
@@ -51,6 +52,7 @@ jest.mock(
       init: jest.fn(async () => ({
         on: (event: string, handler: Handler) => mockHandlers.set(event, handler),
         getActiveSessions: () => ({
+          ...mockOtherSessions,
           topic: { topic: "topic", expiry: mockExpiry, peer: { metadata: { name: "Dapp" } } },
         }),
         pair: (input: { uri: string }) => mockPair(input),
@@ -184,6 +186,7 @@ import {
   approveWalletConnectProposal,
   approveWalletConnectRequest,
   getWalletConnectState,
+  endOrphanedSessions,
   initializeWalletConnect,
   onSiteTransactionSettled,
   openWalletConnectLinks,
@@ -819,6 +822,48 @@ describe("WalletConnect request resolution", () => {
       status: "mismatch",
       origin: "https://evil.example",
     });
+  });
+});
+
+describe("sessions of a wallet that is gone", () => {
+  const ended = () => mockDisconnectSession.mock.calls.map(([{ topic }]) => topic);
+
+  beforeEach(() => {
+    mockDisconnectSession.mockReset();
+    mockDisconnectSession.mockImplementation(async () => undefined);
+    mockOtherSessions = { "old-1": { topic: "old-1" }, "old-2": { topic: "old-2" } };
+  });
+  afterEach(() => { mockOtherSessions = {}; });
+
+  it("all end once no wallet is stored, also when one of them cannot be told", async () => {
+    mockStorage.loadWalletState.mockImplementation(async () => null);
+    mockDisconnectSession.mockImplementationOnce(async () => { throw new Error("relay is away"); });
+    await endOrphanedSessions();
+    expect(ended()).toEqual(["old-1", "old-2", "topic"]);
+  });
+
+  it("end when another wallet took its place, and those of that wallet stay", async () => {
+    mockStorage.loadWalletState.mockImplementation(async () => ({ ...WALLET_STATE, connectedOrigins: ["wc:topic"] }));
+    await endOrphanedSessions();
+    expect(ended()).toEqual(["old-1", "old-2"]);
+  });
+
+  it("end at the next start if the app was offline or closed meanwhile", async () => {
+    const handlers = [...mockHandlers];
+    await jest.isolateModulesAsync(async () => {
+      jest.requireMock<Record<string, jest.Mock>>("../storage").loadWalletState!
+        .mockImplementation(async () => ({ ...WALLET_STATE, connectedOrigins: ["wc:topic"] }));
+      await (require("../walletconnect") as typeof import("../walletconnect")).initializeWalletConnect();
+      await flush();
+    });
+    handlers.forEach(([event, handler]) => mockHandlers.set(event, handler));
+    expect(ended()).toEqual(["old-1", "old-2"]);
+  });
+
+  it("stay when the wallet cannot be read", async () => {
+    mockStorage.loadWalletState.mockImplementation(async () => { throw new Error("storage is busy"); });
+    await expect(endOrphanedSessions()).rejects.toThrow("storage is busy");
+    expect(ended()).toEqual([]);
   });
 });
 
