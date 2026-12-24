@@ -219,18 +219,23 @@ npm run ios
 
 ## Release Artifacts
 
-- Pushing a `vX.Y.Z` tag runs the release workflow, validates that
+- Pushing a `vX.Y.Z` tag runs the release workflow. It validates that
   `package.json`, `app.json`, and native version metadata match the tag, exports
-  the Android bundle, and creates the GitHub Release with checksummed artifacts.
+  the Android bundle, builds and signs the APK, and creates the GitHub Release
+  with checksummed artifacts.
+- Running the workflow by hand is a rehearsal: it builds and signs everything
+  and publishes nothing.
 - Build outputs are not committed. APK, AAB, IPA, and other platform artifacts
   are local or CI release outputs only.
-- Production releases follow Expo's standard build flow against the
-  configuration in `app.json`.
-- Android release builds must be signed with a real upload key. The native
-  Gradle project reads `XIAN_WALLET_UPLOAD_STORE_FILE`,
+- Every APK must be signed with the same release key, or Android refuses it as an
+  update. The workflow takes the key from the repository secrets
+  `XIAN_ANDROID_KEYSTORE_BASE64` (the PKCS12 file) and
+  `XIAN_ANDROID_KEYSTORE_PASSWORD`. Only the `sign` job sees them, and it runs no
+  dependency code. `scripts/sign-apk.sh` refuses any other certificate.
+- A local Gradle release build is signed when `XIAN_WALLET_UPLOAD_STORE_FILE`,
   `XIAN_WALLET_UPLOAD_STORE_PASSWORD`, `XIAN_WALLET_UPLOAD_KEY_ALIAS`, and
-  `XIAN_WALLET_UPLOAD_KEY_PASSWORD`; release builds are not signed with the
-  debug keystore.
+  `XIAN_WALLET_UPLOAD_KEY_PASSWORD` are set, and unsigned otherwise. It never
+  falls back to the debug keystore.
 
 Local Android build:
 

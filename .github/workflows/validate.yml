@@ -28,6 +28,9 @@ jobs:
           version: 1.7.12
           pyflakes: false
 
+      - name: Test APK signing
+        run: scripts/sign-apk.test.sh
+
   validate:
     runs-on: ubuntu-latest
     steps:
