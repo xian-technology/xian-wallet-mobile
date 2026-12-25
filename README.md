@@ -32,11 +32,11 @@ flowchart LR
 
 | Task | Screen | Notes |
 | --- | --- | --- |
-| Create or restore a wallet | `Setup` | mnemonic-backed |
+| Create or restore a wallet | `Setup` | from a new or existing recovery phrase, a private key or an encrypted backup |
 | Lock and unlock | `Lock` | password, or biometrics with password fallback; locks itself after the time in **Settings → Auto-lock** (5 minutes unless changed, or never) |
 | Receive | `Receive` | address and QR code, checked against the network's account policy |
 | Send, also to names | `Send` | estimates chi, sends, refreshes balances |
-| Swap tokens | `Trade` | uses the DEX contract `con_dex`, with slippage, deadline and automatic approval |
+| Swap tokens | `Trade` | uses the DEX contract `con_dex`, with slippage and deadline; asks to approve the token first when needed |
 | See balances | `Home`, `TokenDetail` | live transfers of up to 16 shown tokens over one WebSocket, and a full read on return and every 30 seconds; unlisted tokens appear as "Found on your address" where the node keeps an index |
 | Balance in another currency | `Home` | tap the XIAN balance; the price comes from the DEX pool with the network's dollar token, other currencies from `api.frankfurter.dev` |
 | Activity | `Activity` | the history the network keeps, and what this device sent, with signed private payments |
@@ -144,8 +144,8 @@ it hides the code only when the node refuses the address.
 - **Password-protected storage.** Vaults and backups use AES-256-GCM with
   PBKDF2-SHA256 at 600,000 iterations. Readers accept 600,000 through 2,000,000 and
   check the encryption parameters before they derive a key.
-- **Dapp authority is explicit.** WalletConnect grants exactly the methods and events
-  shown for approval, on the active chain, and rechecks the session before every
+- **Dapp authority is explicit.** WalletConnect grants exactly the methods shown for
+  approval, on the active chain, and rechecks the session before every
   request. Signed messages are bound to the chain and account.
 - **The SDK lives elsewhere.** Wire formats, RPC contracts and signing come from
   `xian-js`. Changes to them land there first.

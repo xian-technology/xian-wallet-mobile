@@ -10,7 +10,8 @@ store, biometrics, QR scanning, sharing, and WalletConnect sessions.
 - `App.tsx`, `index.ts`: Expo entrypoint and root component.
 - `src/navigation/`: stack and tab navigators.
 - `src/screens/`: product screens for setup, lock/unlock, balances, send,
-  trade, activity, networks, settings, advanced transactions, and apps.
+  trade, activity, networks, settings, names, private payments, advanced
+  transactions, and apps.
 - `src/lib/wallet-controller.ts`: wallet state machine for accounts, locking,
   unlocking, network switching, balances, and submissions.
 - `src/lib/wallet-context.tsx`: React context wrapper around the controller.
@@ -53,8 +54,10 @@ flowchart LR
   unlocked record is a device-bound, expiring v2 session-key record with no raw
   private key or mnemonic; restoration decrypts the active account into process
   memory and deletes any legacy or malformed record.
-- WalletConnect proposals must require supported Xian permissions on the active
-  chain. Optional namespaces are not approved, and queued or automatic requests
+- WalletConnect proposals must ask for supported Xian permissions on the active
+  chain. When a proposal requires permissions, only those are granted. When it
+  requires none, as sent by current WalletConnect SDKs, the wallet reads its
+  optional ones and grants the part it supports. Queued or automatic requests
   are reauthorized against the live method, chain, and account before signing
   or submission.
 
