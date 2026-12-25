@@ -196,7 +196,8 @@ finalization. For anything visible, also run the app on a device or emulator.
 
 ## Releases
 
-Pushing a `vX.Y.Z` tag runs the release workflow. It checks that `package.json`,
+`CHANGELOG.md` sets the next version and becomes the release notes. Pushing a
+`vX.Y.Z` tag runs the release workflow. It checks that `package.json`,
 `app.json` and the native version metadata match the tag, exports the Android
 bundle, builds and signs the APK, and creates the GitHub Release with checksummed
 artifacts. Running the workflow by hand is a rehearsal that publishes nothing.

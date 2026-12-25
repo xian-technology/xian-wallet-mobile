@@ -16,12 +16,21 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+    outputs:
+      notes: ${{ steps.notes.outputs.notes }}
     steps:
       - name: Check out release tag
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
         with:
           path: xian-wallet-mobile
           ref: ${{ github.ref }}
+
+      - name: Read release notes
+        id: notes
+        if: github.ref_type == 'tag'
+        uses: xian-technology/xian-meta/.github/actions/release-notes@c9971a845320d885aacc4932731b96a7df353261 # main
+        with:
+          file: xian-wallet-mobile/CHANGELOG.md
 
       - name: Check out xian-js
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
@@ -242,6 +251,7 @@ jobs:
       - name: Create GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_NOTES: ${{ needs.build.outputs.notes }}
         run: |
           release_flags=()
           if [[ "${GITHUB_REF_NAME}" == *"-"* ]]; then
@@ -251,5 +261,5 @@ jobs:
             --repo "${GITHUB_REPOSITORY}" \
             --verify-tag \
             --title "xian-wallet-mobile ${GITHUB_REF_NAME#v}" \
-            --generate-notes \
+            --notes "$RELEASE_NOTES" --generate-notes \
             "${release_flags[@]}"
