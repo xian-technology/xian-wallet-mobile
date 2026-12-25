@@ -5,7 +5,8 @@ import {
   parseAmountInput,
   parseIntegerInput,
   parsePositiveIntegerInput,
-  parseTypedInput
+  parseTypedInput,
+  typedInputHint
 } from "../runtime-input";
 
 describe("runtime-input", () => {
@@ -21,6 +22,14 @@ describe("runtime-input", () => {
     expect(parseAmountInput("9007199254740993")).toBe(9007199254740993n);
     expect(parseAmountInput("-1")).toBeNull();
     expect(parseAmountInput("nope")).toBeNull();
+  });
+
+  it("reads a list or dict also when the contract says what it holds", () => {
+    expect(parseTypedInput('["abc", "def"]', "list[str]")).toEqual(["abc", "def"]);
+    expect(parseTypedInput('{"abc": 5}', "dict[str, int]")).toEqual({ abc: 5 });
+    expect(() => parseTypedInput("abc", "list[str]")).toThrow("Enter JSON");
+    expect(["list[str]", "dict[str, list[int]]", "bool", "str"].map(typedInputHint))
+      .toEqual(["[1, 2]", '{"key": 1}', "true or false", "str value"]);
   });
 
   it("parses typed contract inputs conservatively", () => {

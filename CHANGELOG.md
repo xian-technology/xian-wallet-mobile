@@ -41,3 +41,5 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-wallet-
   slow or comes back.
 - Private XIAN no longer reports "Wallet changed before saving" when balances
   were updated at the same moment.
+- **Contract call** reads arguments the contract calls `list[str]` or
+  `dict[str, int]` as a list or dict. They were sent as plain text.

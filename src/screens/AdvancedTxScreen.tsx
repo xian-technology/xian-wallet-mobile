@@ -15,7 +15,7 @@ import { formatFee } from "../lib/unused-chi";
 import { useWallet } from "../lib/wallet-context";
 import { useTransactionReview } from "../lib/transaction-review";
 import { lightTap, successTap, errorTap } from "../lib/haptics";
-import { parsePositiveIntegerInput, parseTypedInput, TYPED_INPUT_HINTS } from "../lib/runtime-input";
+import { parsePositiveIntegerInput, parseTypedInput, typedInputHint } from "../lib/runtime-input";
 import {
   scheduleTransactionStatusToast,
   showTransactionSentToast,
@@ -271,7 +271,7 @@ export function AdvancedTxScreen({ navigation }: RootStackScreenProps<"AdvancedT
               label={`${arg.name} (${arg.type})`}
               value={arg.value}
               onChangeText={(value) => updateArg(arg.id, value)}
-              placeholder={TYPED_INPUT_HINTS[arg.type] ?? `${arg.type} value`}
+              placeholder={typedInputHint(arg.type)}
             />
           ))}
         </Card>

@@ -109,7 +109,7 @@ function parseTimedeltaInput(value: string): { __delta__: [number, number] } {
 }
 
 /** What a typed argument is written like. The types are the contract's own annotations. */
-export const TYPED_INPUT_HINTS: Partial<Record<string, string>> = {
+const TYPED_INPUT_HINTS: Partial<Record<string, string>> = {
   "datetime.datetime": "2026-12-31 23:59 (UTC)",
   "datetime.timedelta": "seconds",
   bool: "true or false",
@@ -117,9 +117,14 @@ export const TYPED_INPUT_HINTS: Partial<Record<string, string>> = {
   list: "[1, 2]"
 };
 
+/** A contract may also say what a list or dict holds: "list[str]" is entered like "list". */
+const baseType = (type: string): string => type.split("[", 1)[0]!.trim();
+
+export const typedInputHint = (type: string): string => TYPED_INPUT_HINTS[baseType(type)] ?? `${type} value`;
+
 export function parseTypedInput(value: string, type: string): unknown {
   const trimmed = value.trim();
-  switch (type) {
+  switch (baseType(type)) {
     case "int": {
       const integer = parseIntegerInput(trimmed);
       if (integer == null) throw new Error("Enter an integer within the 512-bit limit.");
