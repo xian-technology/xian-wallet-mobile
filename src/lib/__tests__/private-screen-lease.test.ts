@@ -23,14 +23,25 @@ jest.mock("@xian-tech/client/matrict-product", () => {
     constructor(platform: PrivateWalletPlatform) { super(platform); mockPlatform = platform; }
   } };
 });
+const wallet = {
+  publicKey: "a".repeat(64), activeNetworkId: "local", rpcUrl: "http://localhost", networkPresets: [{ id: "local", chainId: "chain" }],
+  privateProfiles: [{ network: "local", pin: mockPin, backup: "{}" }], walletEncryption: { version: 1 },
+};
+let mockStored: Record<string, unknown> = wallet;
+/** What another part of the wallet writes while the private wallet saves. */
+let mockMeanwhile: Record<string, unknown> = {};
 jest.mock("../wallet-controller", () => ({
   privateSessionGeneration: () => 1,
-  loadUnlockedWalletMaterial: async () => ({ privateKey: "test", state: {
-    publicKey: "a".repeat(64), activeNetworkId: "local", rpcUrl: "http://localhost", networkPresets: [{ id: "local", chainId: "chain" }],
-    privateProfiles: [{ network: "local", pin: mockPin, backup: "{}" }], walletEncryption: { version: 1 },
-  } }),
+  loadUnlockedWalletMaterial: async () => {
+    const state = mockStored;
+    mockStored = { ...mockStored, ...mockMeanwhile };
+    return { privateKey: "test", state };
+  },
 }));
-jest.mock("../storage", () => ({ replaceWalletStateIfUnchanged: jest.fn() }));
+jest.mock("../storage", () => ({
+  updateWalletState: async (update: (state: object) => typeof mockStored) => (mockStored = update(mockStored)),
+}));
+beforeEach(() => { mockStored = wallet; mockMeanwhile = {}; });
 jest.mock("../network-client", () => ({ rpcClientForState: () => ({ sendCall: mockSend, estimatePrivateAllowance: mockEstimate, getChiRate: mockChiRate, getState: mockGetState }) }));
 jest.mock("../local-activity", () => ({
   ...jest.requireActual("../local-activity"),
@@ -111,4 +122,27 @@ it("keeps a private approval in Activity when its receipt wait expires", async (
   await expect(mockPlatform.send({
     contract: "con_native_shielded_pool", function: "pay", kwargs: { amount: "5" },
   }, 450, async () => undefined, persist)).rejects.toThrow("receipt lookup timed out");
+});
+
+describe("saving private money", () => {
+  const next = { network: "local", pin: mockPin, backup: '{"spent":1}' };
+  const save = () => mockPlatform.save("local", wallet.privateProfiles[0]!, next);
+  beforeEach(() => { createPrivatePayments(jest.fn()); });
+
+  it("is not lost when the balances are written at the same time", async () => {
+    mockMeanwhile = { assetNetworkStates: { local: { currency: { status: "available" } } } };
+    await save();
+    expect(mockStored).toEqual({ ...wallet, ...mockMeanwhile, privateProfiles: [next], privateRevision: 1 });
+  });
+
+  it.each([
+    ["the profile", { privateProfiles: [{ ...next, backup: "newer" }] }],
+    ["the network", { activeNetworkId: "other" }],
+    ["the account", { publicKey: "b".repeat(64) }],
+    ["the wallet", { walletEncryption: { version: 2 } }],
+  ])("is refused when %s changed meanwhile", async (_what, change) => {
+    mockMeanwhile = change;
+    await expect(save()).rejects.toThrow("changed before saving");
+    expect(mockStored).toEqual({ ...wallet, ...change });
+  });
 });

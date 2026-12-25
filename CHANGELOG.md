@@ -39,3 +39,5 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-wallet-
 - Importing a backup ends the connections of the wallet it replaces.
 - **Receive** no longer says "account operation in progress" when the node is
   slow or comes back.
+- Private XIAN no longer reports "Wallet changed before saving" when balances
+  were updated at the same moment.

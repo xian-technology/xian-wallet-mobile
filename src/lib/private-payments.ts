@@ -12,7 +12,7 @@ import {
   privateSessionGeneration,
 } from "./wallet-controller";
 import { activityNetworkKey, makeLocalActivityTx, saveLocalActivityTx } from "./local-activity";
-import { replaceWalletStateIfUnchanged } from "./storage";
+import { updateWalletState, type StoredWalletState } from "./storage";
 import { rpcClientForState } from "./network-client";
 
 async function unlocked() {
@@ -20,6 +20,10 @@ async function unlocked() {
   if (!wallet) throw Error("Wallet is locked");
   return wallet;
 }
+function privateProfile({ privateProfiles }: Pick<StoredWalletState, "privateProfiles">, network: string) {
+  return privateProfiles?.find((p) => p.network === network) ?? null;
+}
+
 /** The WebView supplies only the local crypto operation. Signing stays inside the wallet controller. */
 export function createPrivatePayments(
   execute: PrivateWalletPlatform["execute"],
@@ -53,32 +57,26 @@ export function createPrivatePayments(
         ]),
       };
     },
-    read: async (network) =>
-      (await unlocked()).state.privateProfiles?.find(
-        (p) => p.network === network,
-      ) ?? null,
+    read: async (network) => privateProfile((await unlocked()).state, network),
     save: async (network, prev, next) => {
       const { state } = await unlocked();
-      const profiles = state.privateProfiles ?? [];
-      if (
-        state.activeNetworkId !== network ||
-        JSON.stringify(profiles.find((p) => p.network === network) ?? null) !==
-          JSON.stringify(prev)
-      )
-        throw Error("Private wallet changed before saving");
-      assertActive();
-      const newState = {
-        ...state,
-        privateProfiles: [
-          ...profiles.filter((p) => p.network !== network),
-          next,
-        ],
-        privateRevision: (state.privateRevision ?? 0) + 1,
-      };
-      if (
-        !(await replaceWalletStateIfUnchanged(JSON.stringify(state), newState))
-      )
-        throw Error("Wallet changed before saving");
+      // Others write too, such as the balances. Only what the profile belongs to must be as it was.
+      const place = (wallet: typeof state, profile = privateProfile(wallet, network)) =>
+        JSON.stringify([wallet.walletEncryption, wallet.publicKey, wallet.rpcUrl, wallet.activeNetworkId, profile]);
+      const saved = await updateWalletState((current) => {
+        assertActive();
+        if (current.activeNetworkId !== network || place(current) !== place(state, prev))
+          throw Error("Private wallet changed before saving");
+        return {
+          ...current,
+          privateProfiles: [
+            ...(current.privateProfiles ?? []).filter((p) => p.network !== network),
+            next,
+          ],
+          privateRevision: (current.privateRevision ?? 0) + 1,
+        };
+      });
+      if (!saved) throw Error("Private wallet changed before saving");
     },
     history: async (pin) => {
       const history = await loadMatRiCTHistory(privateHistoryOptions(pin));
