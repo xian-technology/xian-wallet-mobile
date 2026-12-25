@@ -137,6 +137,30 @@ import {
 } from "../wallet-controller";
 
 describe("mobile hybrid custody with real SDK cryptography", () => {
+  it("answers a second look at the receive address while the first still waits for the node", async () => {
+    mockStoredState = null;
+    mockStoredSession = null;
+    jest.spyOn(XianClient.prototype, "getState").mockResolvedValue(null);
+    const chain = jest.spyOn(XianClient.prototype, "getChainId").mockResolvedValue("local-test");
+    const controller = createWalletController();
+    await controller.createWallet({ password: "wallet-password", privateKey: VALID_PRIVATE_KEY });
+    const { publicKey } = mockStoredState!;
+    let nodeIsBack = (_chainId: string) => {};
+    const nodeIsAsked = new Promise<void>((asked) => {
+      chain.mockImplementationOnce(() => new Promise((resolve) => { nodeIsBack = resolve; asked(); }));
+    });
+    const first = controller.accountSecurity({ action: "receive" });
+    const second = controller.accountSecurity({ action: "receive" }).catch((error: Error) => error.message);
+    await nodeIsAsked;
+    nodeIsBack("local-test");
+    await expect(Promise.all([first, second])).resolves.toEqual([publicKey, publicKey]);
+
+    // Everything else is still refused while one of its kind runs.
+    const status = controller.accountSecurity({ action: "status" });
+    await expect(controller.accountSecurity({ action: "submit" })).rejects.toThrow("account operation in progress");
+    await status;
+  });
+
   it("restores a fresh account, preserves its identity through backup, and signs hybrid transactions", async () => {
     mockStoredState = null;
     mockStoredSession = null;

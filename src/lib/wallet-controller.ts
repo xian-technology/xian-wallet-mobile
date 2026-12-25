@@ -552,8 +552,10 @@ export function createWalletController() {
 
   return {
     async accountSecurity(input: { action: "begin" | "export" | "verify" | "submit" | "status" | "retry" | "restore" | "activate" | "archive" | "receive"; operation?: AccountOperation; role?: AccountKeyRole; file?: string; password?: string; sender?: string }): Promise<unknown> {
-      if (accountBusy) throw new Error("account operation in progress");
-      accountBusy = true;
+      // Looking at the receive address waits its turn: pages ask again whenever the node comes or goes.
+      const onlyLooks = input.action === "receive";
+      if (accountBusy && !onlyLooks) throw new Error("account operation in progress");
+      accountBusy ||= !onlyLooks;
       return accountOperations.run(async () => { try {
         const generation = sessionGeneration;
         const material = await loadUnlockedWalletMaterial();
@@ -632,7 +634,7 @@ export function createWalletController() {
         }
         if (input.action === "submit") { try { return await vault.submit(current.draft, current.operation, current.authority); } finally { accountDraft = null; } }
         throw new Error("unsupported account action");
-      } finally { accountBusy = false; } });
+      } finally { if (!onlyLooks) accountBusy = false; } });
     },
     async createWallet(opts: {
       password: string;

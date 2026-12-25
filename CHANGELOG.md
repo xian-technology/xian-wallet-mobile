@@ -37,3 +37,5 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-wallet-
 - A link that connects nothing no longer replaces the connection waiting for
   you to unlock.
 - Importing a backup ends the connections of the wallet it replaces.
+- **Receive** no longer says "account operation in progress" when the node is
+  slow or comes back.
