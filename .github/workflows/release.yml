@@ -20,34 +20,34 @@ jobs:
       notes: ${{ steps.notes.outputs.notes }}
     steps:
       - name: Check out release tag
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           path: xian-wallet-mobile
           ref: ${{ github.ref }}
 
-      - name: Read release notes
+      - name: Check the release
         id: notes
         if: github.ref_type == 'tag'
-        uses: xian-technology/xian-meta/.github/actions/release-notes@c9971a845320d885aacc4932731b96a7df353261 # main
+        uses: xian-technology/xian-meta/.github/actions/check-release@46aad7cfbdef45b0964f031282e79685f8733a74 # main
         with:
           file: xian-wallet-mobile/CHANGELOG.md
 
       - name: Check out xian-js
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: ${{ github.repository_owner }}/xian-js
           ref: 96545312125cc6ab27120b228398de5fbfaf6d85
           path: xian-js
 
       - name: Check out xian-contracting
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: ${{ github.repository_owner }}/xian-contracting
           ref: 21601b0e4d10ba1b7dbf626153bea0a7f33771f4
           path: xian-contracting
 
       - name: Set up Node.js
-        uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: "24.18.0"
           cache: npm
@@ -125,7 +125,7 @@ jobs:
           cp app.json package.json package-lock.json release-dist/
 
       - name: Upload validated release artifacts
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: release-dist
           path: xian-wallet-mobile/release-dist/*
@@ -140,13 +140,13 @@ jobs:
       contents: read
     steps:
       - name: Check out release tag
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           path: xian-wallet-mobile
           ref: ${{ github.ref }}
 
       - name: Check out xian-js
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: ${{ github.repository_owner }}/xian-js
           ref: 96545312125cc6ab27120b228398de5fbfaf6d85
@@ -159,7 +159,7 @@ jobs:
           java-version: "17"
 
       - name: Set up Node.js
-        uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: "24.18.0"
           cache: npm
@@ -184,7 +184,7 @@ jobs:
         run: ./gradlew :app:assembleRelease --no-daemon --console=plain
 
       - name: Upload unsigned APK
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: unsigned-apk
           path: xian-wallet-mobile/android/app/build/outputs/apk/release/app-release-unsigned.apk
@@ -198,10 +198,10 @@ jobs:
       contents: read
     steps:
       - name: Check out release tag
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Download unsigned APK
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: unsigned-apk
           path: unsigned
@@ -216,7 +216,7 @@ jobs:
           scripts/sign-apk.sh unsigned/app-release-unsigned.apk "xian-wallet-mobile-${version}.apk" "${version}"
 
       - name: Upload signed APK
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: signed-apk
           path: xian-wallet-mobile-*.apk
@@ -231,13 +231,13 @@ jobs:
       contents: write
     steps:
       - name: Download validated release artifacts
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: release-dist
           path: release-dist
 
       - name: Download signed APK
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: signed-apk
           path: release-dist
@@ -249,17 +249,8 @@ jobs:
           mv ../SHA256SUMS .
 
       - name: Create GitHub release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RELEASE_NOTES: ${{ needs.build.outputs.notes }}
-        run: |
-          release_flags=()
-          if [[ "${GITHUB_REF_NAME}" == *"-"* ]]; then
-            release_flags+=(--prerelease)
-          fi
-          gh release create "${GITHUB_REF_NAME}" release-dist/* \
-            --repo "${GITHUB_REPOSITORY}" \
-            --verify-tag \
-            --title "xian-wallet-mobile ${GITHUB_REF_NAME#v}" \
-            --notes "$RELEASE_NOTES" --generate-notes \
-            "${release_flags[@]}"
+        uses: xian-technology/xian-meta/.github/actions/github-release@46aad7cfbdef45b0964f031282e79685f8733a74 # main
+        with:
+          name: xian-wallet-mobile
+          notes: ${{ needs.build.outputs.notes }}
+          files: release-dist/*
