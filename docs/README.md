@@ -1,11 +1,15 @@
 # Docs
 
-This folder contains repo-local notes for the mobile wallet.
+## Purpose
 
-Files:
+Design notes and maintenance guides for people who work on `xian-wallet-mobile`. User documentation is on
+[docs.xian.technology](https://docs.xian.technology).
 
-- `ARCHITECTURE.md`: current component boundaries and dependency direction
-- `BACKLOG.md`: repo-local follow-ups and open product/engineering work
+## Contents
 
-The root `README.md` is the current public entrypoint for setup, workflows,
-validation, and release notes.
+- [ARCHITECTURE.md](ARCHITECTURE.md) — components and dependency direction
+- [BACKLOG.md](BACKLOG.md) — open work and follow-ups
+
+## Notes
+
+- Setup, workflows, validation and releases are in the root [README](../README.md).
