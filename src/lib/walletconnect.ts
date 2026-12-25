@@ -757,13 +757,41 @@ async function createPolicyForRequest(
   });
 }
 
+/**
+ * Does what the site asks, answers it and then runs `afterwards`. Resolves to the hash of the transaction
+ * this sent, if any. Once one is sent, no later problem counts as a failure: it would be sent again.
+ */
+async function serveRequest(
+  client: WalletKitClient,
+  pending: DappSessionRequest,
+  afterwards: () => Promise<void>
+): Promise<string | undefined> {
+  let sent: string | undefined;
+  try {
+    const authorization = authorizePendingRequest(client, pending);
+    const result = await executeXianRequest(
+      pending.request,
+      authorization.chainId,
+      authorization.account
+    );
+    sent = sentTransaction(pending.request, result);
+    await respondWithResult(client, pending, result);
+  } catch (error) {
+    if (!sent) {
+      await respondWithError(client, pending, error);
+      throw error;
+    }
+  }
+  await afterwards().catch(() => undefined); // A rule that was not saved only means asking again.
+  return sent;
+}
+
 async function tryAutoApproveRequest(
   client: WalletKitClient,
   pending: DappSessionRequest
 ): Promise<boolean> {
-  let authorization: { account: string; chainId: string };
   try {
-    authorization = authorizePendingRequest(client, pending);
+    authorizePendingRequest(client, pending);
   } catch (error) {
     await respondWithError(client, pending, error);
     return true;
@@ -773,8 +801,10 @@ async function tryAutoApproveRequest(
     return false;
   }
   const { state } = material;
-  const rpc = rpcClientForState(state);
-  const chainId = await activeChainIdForState(state, rpc);
+  const chainId = await activeChainIdForState(state, rpcClientForState(state)).catch(() => null);
+  if (!chainId) {
+    return false;
+  }
   const match = findMatchingXianDappPolicy(
     // Rules without a chi cap predate the cap requirement and are not honoured.
     (state.trustedDappPolicies ?? []).filter((policy) => policy.maxChi != null),
@@ -790,17 +820,9 @@ async function tryAutoApproveRequest(
     return false;
   }
 
-  try {
-    const result = await executeXianRequest(
-      pending.request,
-      authorization.chainId,
-      authorization.account
-    );
-    await respondWithResult(client, pending, result);
-    await touchTrustedDappPolicy(match.policy.id);
-  } catch (error) {
-    await respondWithError(client, pending, error);
-  }
+  const { id } = match.policy;
+  // A failure is the site's to handle: it has its answer.
+  await serveRequest(client, pending, () => touchTrustedDappPolicy(id)).catch(() => undefined);
   return true;
 }
 
@@ -1002,7 +1024,7 @@ export async function handleWalletConnectLink(url: string): Promise<boolean> {
   return true;
 }
 
-/** The last link that no unlocked wallet has opened yet. */
+/** The last link with a connection that no unlocked wallet has opened yet. */
 let waitingLink: string | null = null;
 let openLink: ((url: string) => void) | null = null;
 
@@ -1010,7 +1032,7 @@ let openLink: ((url: string) => void) | null = null;
 export function watchWalletConnectLinks(): () => void {
   const arrived = (url: string) => {
     if (openLink) openLink(url);
-    else waitingLink = url;
+    else if (extractWalletConnectUri(url)) waitingLink = url;
   };
   void Linking.getInitialURL().then((url) => {
     if (url) arrived(url);
@@ -1064,9 +1086,8 @@ export async function approveWalletConnectProposal(id: number, replacedTopics: s
     });
     await updateWalletConnectOrigin(session.topic, true);
     removeAnsweredProposal(id);
-    for (const topic of replacedTopics) {
-      await disconnectWalletConnectSession(topic);
-    }
+    // The app is connected, also when an old session cannot be told.
+    await Promise.allSettled(replacedTopics.map(disconnectWalletConnectSession));
   } finally {
     proposalsInFlight.delete(id);
   }
@@ -1142,18 +1163,7 @@ export async function approveWalletConnectRequest(
   }
   const pending = claimPendingRequest(id);
   try {
-    const authorization = authorizePendingRequest(walletKit, pending);
-    const result = await executeXianRequest(
-      pending.request,
-      authorization.chainId,
-      authorization.account
-    );
-    await respondWithResult(walletKit, pending, result);
-    await trustApprovedRequest(pending, options?.trust);
-    return sentTransaction(pending.request, result);
-  } catch (error) {
-    await respondWithError(walletKit, pending, error);
-    throw error;
+    return await serveRequest(walletKit, pending, () => trustApprovedRequest(pending, options?.trust));
   } finally {
     finishPendingRequest(id);
   }

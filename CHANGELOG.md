@@ -31,3 +31,8 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-wallet-
   you left.
 - The swap page no longer reloads all markets twice a minute, which blocked its
   button and hid messages. It follows your balances quietly.
+- A transaction sent for a site is no longer reported as failed when only the
+  answer to the site got lost. The site could have sent it again.
+- A request from a site still shows when the node cannot be reached.
+- A link that connects nothing no longer replaces the connection waiting for
+  you to unlock.

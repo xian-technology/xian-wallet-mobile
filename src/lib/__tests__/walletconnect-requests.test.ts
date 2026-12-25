@@ -277,6 +277,16 @@ describe("links from apps", () => {
     stopWatching();
   });
 
+  it("keeps the waiting link when the wallet is then opened by a link that connects nothing", async () => {
+    const stopWatching = watchWalletConnectLinks();
+    mockLinkListener({ url: link("site") });
+    mockLinkListener({ url: "xianwallet://" });
+    openWalletConnectLinks(jest.fn())();
+    await flush();
+    expect(mockPair.mock.calls).toEqual([[{ uri: "wc:site@2?symKey=ab" }]]);
+    stopWatching();
+  });
+
   it("opens a link at once in an unlocked wallet, and reports a failure", async () => {
     const failed = jest.fn();
     const stopWatching = watchWalletConnectLinks();
@@ -392,6 +402,30 @@ describe("WalletConnect request resolution", () => {
   ])("tells which transaction an approval sent: %s", async (_case, outcome, txHash) => {
     mockBroadcast.mockImplementation(async () => ({ txHash: "SENT", ...outcome }));
     await expect(approveWalletConnectRequest(await queueSendCall())).resolves.toBe(txHash);
+  });
+
+  it("does not call a sent transaction failed because the site could not be told", async () => {
+    mockBroadcast.mockImplementation(async () => ({ txHash: "SENT", submitted: true, admission: "accepted", finalized: false }));
+    mockRespondSessionRequest.mockImplementationOnce(async () => { throw new Error("relay is away"); });
+    await expect(approveWalletConnectRequest(await queueSendCall())).resolves.toBe("SENT");
+    // An error would make the site send it again.
+    expect(mockRespondSessionRequest).toHaveBeenCalledTimes(1);
+  });
+
+  it("answers once, also when the trust rule cannot be saved", async () => {
+    mockProvider.createXianDappPolicyForRequest.mockReturnValueOnce({ id: "rule" });
+    mockStorage.upsertTrustedDappPolicy.mockImplementationOnce(async () => { throw new Error("storage is full"); });
+    mockBroadcast.mockImplementation(async () => ({ txHash: "SENT", submitted: true, admission: "accepted", finalized: false }));
+    await expect(approveWalletConnectRequest(await queueSendCall(), { trust: "exact" })).resolves.toBe("SENT");
+    expect(mockRespondSessionRequest).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["cannot be reached", new Error("fetch failed")],
+    ["serves another chain", new ChainMismatchError("xian-local", "xian-expected")],
+  ])("still asks when the node %s and no rule can be checked", async (_case, problem) => {
+    mockSigningChainId.mockImplementationOnce(async () => { throw problem; });
+    await expect(queueSendCall()).resolves.toEqual(expect.any(Number));
   });
 
   it("records a dapp transaction whose execution failed as failed", async () => {
@@ -1023,6 +1057,14 @@ describe("WalletConnect proposal resolution", () => {
     mockApproveSession.mockImplementation(async () => { throw new Error("relay is away"); });
     await expect(approveWalletConnectProposal(await queueProposal(), ["old-1"])).rejects.toThrow("relay is away");
     expect(order).toEqual([]);
+  });
+
+  it("counts as connected when a connection it replaces cannot be told", async () => {
+    mockApproveSession.mockImplementation(async () => ({ topic: "new" }));
+    mockDisconnectSession.mockClear();
+    mockDisconnectSession.mockImplementationOnce(async () => { throw new Error("relay is away"); });
+    await approveWalletConnectProposal(await queueProposal(), ["old-1", "old-2"]);
+    expect(mockDisconnectSession.mock.calls.map(([{ topic }]) => topic)).toEqual(["old-1", "old-2"]);
   });
 
   it("rejects a pending proposal the user declines and forgets it", async () => {
