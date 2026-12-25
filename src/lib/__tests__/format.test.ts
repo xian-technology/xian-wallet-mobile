@@ -1,6 +1,6 @@
 import { describe, expect, it } from "@jest/globals";
 
-import { formatBalance, formatNumber } from "../format";
+import { formatBalance, formatNumber, jsonText } from "../format";
 
 describe("formatBalance", () => {
   it("truncates displayed decimals instead of rounding balances", () => {
@@ -59,5 +59,13 @@ describe("formatBalance", () => {
     expect(formatBalance(null, 2)).toBe("—");
     expect(formatBalance("", 2)).toBe("—");
     expect(formatBalance("not-a-number", 2)).toBe("not-a-number");
+  });
+});
+
+describe("jsonText", () => {
+  it("writes integers of any size as numbers, and text as text", () => {
+    expect(jsonText({ to: "bob", amount: 90071992547409930n, less: [-(2n ** 70n), 1], note: "5n" }))
+      .toBe('{"to":"bob","amount":90071992547409930,"less":[-1180591620717411303424,1],"note":"5n"}');
+    expect(jsonText([1n], 2)).toBe("[\n  1\n]");
   });
 });

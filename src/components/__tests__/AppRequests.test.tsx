@@ -165,6 +165,24 @@ describe("AppRequests", () => {
     ).toBeTruthy();
   });
 
+  // WalletConnect hands over large integers, and any "123n" a site writes, as BigInt.
+  it("shows what is signed also when it holds a large number", async () => {
+    stateWith({
+      requests: [{
+        id: 8, topic: "topic-1", origin: "wc:topic-1", sessionName: "Dapp", chainId: "xian-local", chi: "100",
+        request: {
+          method: "xian_sendCall",
+          params: { intent: { contract: "currency", function: "transfer", kwargs: { to: "mallory", amount: 90071992547409930n, memo: 'a "5n" b' } } }
+        },
+      }],
+    });
+    const screen = await render(<AppRequests />);
+    const text = String((await screen.findByText(/mallory/)).props.children);
+    expect(text).toContain('"amount": 90071992547409930,');
+    expect(text).toContain('"memo": "a \\"5n\\" b"');
+    expect(screen.queryByText(/object Object/)).toBeNull();
+  });
+
   it("shows the chi a transaction request will use", async () => {
     stateWith({
       requests: [{

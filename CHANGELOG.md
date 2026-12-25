@@ -43,3 +43,6 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-wallet-
   were updated at the same moment.
 - **Contract call** reads arguments the contract calls `list[str]` or
   `dict[str, int]` as a list or dict. They were sent as plain text.
+- The approval of a site's request shows its arguments also when one of them is
+  a very large number. It showed "[object Object]" instead, and a site could
+  bring that about. The review of your own contract calls had the same gap.

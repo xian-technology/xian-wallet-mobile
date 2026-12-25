@@ -8,6 +8,7 @@ import { Group, ToggleRow } from "./Row";
 import { Txt } from "./Txt";
 import { UnusedChiBanner } from "./UnusedChiBanner";
 import { dayName, timeOfDay } from "../lib/activity-view";
+import { jsonText } from "../lib/format";
 import { revealHiddenCharacters } from "../lib/signing-policy";
 import { transactionAction } from "../lib/transaction-notifications";
 import { useWallet } from "../lib/wallet-context";
@@ -36,16 +37,8 @@ function requestTitle(request: DappSessionRequest): string {
 const HIDDEN_CHARACTERS_WARNING =
   "This request contains invisible or text-direction characters. They are shown as [U+XXXX] markers.";
 
-function paramsText(params: unknown): string {
-  try {
-    return JSON.stringify(params ?? {}, null, 2);
-  } catch {
-    return String(params);
-  }
-}
-
 function requestPayload(request: DappSessionRequest): { text: string; revealed: boolean } {
-  return revealHiddenCharacters(paramsText(request.request.params));
+  return revealHiddenCharacters(jsonText(request.request.params ?? {}, 2));
 }
 
 function verificationNotice(verification: WalletConnectVerification | undefined): {

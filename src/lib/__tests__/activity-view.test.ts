@@ -158,6 +158,7 @@ it("keeps a local transaction pending only until it is in a block", () => {
 it("takes a wrapped number only when it holds one", () => {
   expect(formatArgument({ __fixed__: 2.5 })).toBe("2.5");
   expect(formatArgument({ __time__: [2026, 12, 23, 6, 23, 59, 735000] })).toBe("2026-12-23 06:23:59 UTC");
+  expect(formatArgument({ limit: 90071992547409930n })).toBe('{"limit":90071992547409930}');
   expect(formatArgument({ __time__: "soon" })).toBe('{"__time__":"soon"}');
   expect(formatArgument({ __big_int__: "90071992547409931" })).toBe("90071992547409931");
   expect(formatArgument({ __fixed__: true })).toBe('{"__fixed__":true}');

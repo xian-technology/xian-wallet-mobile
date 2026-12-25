@@ -1,4 +1,4 @@
-import { formatBalance, formatNumber } from "./format";
+import { formatBalance, formatNumber, jsonText } from "./format";
 import type { TxHistoryRecord } from "./rpc-client";
 import { classifyTx, txHistoryKwargs, type TxCategory } from "./tx-classify";
 
@@ -75,7 +75,7 @@ export function formatArgument(value: unknown): string {
   if (value === null || value === undefined) return "—";
   if (typeof value !== "object") return String(value);
   try {
-    return wrappedNumber(value) ?? contractTime(value) ?? JSON.stringify(value);
+    return wrappedNumber(value) ?? contractTime(value) ?? jsonText(value);
   } catch {
     return String(value);
   }

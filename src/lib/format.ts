@@ -84,3 +84,11 @@ export function formatBalance(
     ? `${sign}${groupedInteger}.${fraction}`
     : `${sign}${groupedInteger}`;
 }
+
+/** A value as JSON, with every integer in full: `JSON.stringify` refuses those beyond a JavaScript number. */
+export function jsonText(value: unknown, indent?: number): string {
+  // Unknown to whoever chose the value, so that no text passes for a number.
+  const mark = `${Math.random()}:`;
+  const text = JSON.stringify(value, (_key, entry: unknown) => (typeof entry === "bigint" ? `${mark}${entry}` : entry), indent);
+  return text.replace(new RegExp(`"${mark}(-?\\d+)"`, "g"), "$1");
+}
