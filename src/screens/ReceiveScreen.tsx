@@ -97,9 +97,12 @@ export function ReceiveScreen({ navigation }: RootStackScreenProps<"Receive">) {
               <Txt tone="muted">Checking your address…</Txt>
             </>
           ) : (
-            <Empty icon="lock" title="Address unavailable">
-              {state.unlocked ? error!.message : "Unlock your wallet to see your address."}
-            </Empty>
+            <>
+              <Empty icon="lock" title="Address unavailable">
+                {state.unlocked ? error!.message : "Unlock your wallet to see your address."}
+              </Empty>
+              {state.unlocked && <Button title="Open hybrid account keys" variant="secondary" onPress={() => navigation.navigate("HybridKeys")} />}
+            </>
           )}
         </View>
         {more(false)}

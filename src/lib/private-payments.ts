@@ -1,10 +1,9 @@
-import { fixedValueText } from "@xian-tech/client";
-import { loadMatRiCTHistory, loadPrivatePaymentFeeCap } from "@xian-tech/client/matrict";
+import { discoverMatRiCTPool, loadMatRiCTHistory, loadPrivatePaymentFeeCap } from "@xian-tech/client/matrict";
 import {
   PrivateWalletProduct,
   privateHistoryOptions,
-  parsePrivateXianAmount,
   privatePaymentReceipt,
+  readPublicXian,
   recoverPrivatePayment,
   type PrivateWalletPlatform,
 } from "@xian-tech/client/matrict-product";
@@ -85,6 +84,15 @@ export function createPrivatePayments(
       const history = await loadMatRiCTHistory(privateHistoryOptions(pin));
       return { height: String(history.height), history };
     },
+    discover: (rpcUrl) => discoverMatRiCTPool({ rpcUrl }),
+    chiRate: async () => {
+      const rate = await rpcClientForState((await unlocked()).state).getChiRate();
+      return rate == null ? null : Number(rate);
+    },
+    funds: async (sender) => {
+      const client = rpcClientForState((await unlocked()).state);
+      return readPublicXian((...key) => client.getState(...key), sender);
+    },
     feeCap: (pin) => loadPrivatePaymentFeeCap(privateHistoryOptions(pin)),
     estimateChi: async (sender, call, pin, guard, maxTxChi) => {
       const { state } = await unlocked();
@@ -149,33 +157,6 @@ export function createPrivatePayments(
     },
   };
   const product = new PrivateWalletProduct(platform);
-  async function allowanceContext() {
-    assertActive();
-    const { state } = await unlocked();
-    const pin = state.privateProfiles?.find(
-      (p) => p.network === state.activeNetworkId,
-    )?.pin;
-    const chain = state.networkPresets.find(
-      (p) => p.id === state.activeNetworkId,
-    )?.chainId;
-    if (
-      !pin ||
-      new URL(state.rpcUrl).href !== pin.rpc_url ||
-      (chain && chain !== pin.chain_id)
-    )
-      throw Error("Verify the current private network profile.");
-    return {
-      state,
-      pin,
-      lease: JSON.stringify([
-        privateSessionGeneration(),
-        state.privateRevision,
-        state.activeNetworkId,
-        state.publicKey,
-        pin,
-      ]),
-    };
-  }
   return {
     activate() {
       active = true;
@@ -185,26 +166,5 @@ export function createPrivatePayments(
       ++screenGeneration;
     },
     run: product.run.bind(product),
-    async depositAllowance() {
-      const { state, pin, lease } = await allowanceContext();
-      await platform.history(pin);
-      const value = await rpcClientForState(state).getState(
-        "currency",
-        "approvals",
-        [state.publicKey, "con_native_shielded_pool"],
-      );
-      if (lease !== (await allowanceContext()).lease)
-        throw Error("Wallet changed while checking the public allowance.");
-      const decimal =
-        value == null
-          ? "0"
-          : (fixedValueText(value) ??
-            (typeof value === "string" ||
-            typeof value === "bigint" ||
-            Number.isSafeInteger(value)
-              ? String(value)
-              : ""));
-      return parsePrivateXianAmount(decimal, 8, true);
-    },
   };
 }

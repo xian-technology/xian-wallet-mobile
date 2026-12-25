@@ -106,14 +106,14 @@ network, including the pause after an uncertain send.
 ### Private XIAN
 
 **Send → Pay privately** and **Receive → Receive privately** pay and receive native
-XIAN on a network with the private pool. The wallet needs the profile of a
-validating node you trust. A one-time invoice travels as an `.xmi` file or as text,
+XIAN on a network with the private pool. The wallet asks
+the node you selected, so turn it on with one you run or trust. A one-time invoice travels as an `.xmi` file or as text,
 and both sides can compare its SHA-256 fingerprint. **Settings → Private XIAN** has
 the balance, the encrypted backup, funding and withdrawals. The fee payer and the
 time of a transaction are public. Keep the encrypted private wallet file and its
 password in separate places. The
 [private wallet guide](https://docs.xian.technology/tools/xian-wallet-mobile#private-xian)
-covers fees, allowances and recovery.
+covers fees, funding and recovery.
 
 ### Hybrid accounts
 

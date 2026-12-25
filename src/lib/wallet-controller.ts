@@ -603,7 +603,7 @@ export function createWalletController() {
           const latest = (await store.loadState())!;
           const accounts = latest.accounts ?? [];
           let account = accounts.find(a => a.publicKey === backup.sender);
-          if (!account) { account = { index: Math.max(0, ...accounts.map(a => a.index)) + 1, name: "Recovered account", publicKey: backup.sender, encryptedPrivateKey: await encryptPrivateKeyWithSessionKey(backup.secret.ed25519_seed, material.sessionKey) }; accounts.push(account); }
+          if (!account) { account = { index: Math.max(0, ...accounts.map(a => a.index)) + 1, name: input.action === "activate" ? "Hybrid account" : "Recovered account", publicKey: backup.sender, encryptedPrivateKey: await encryptPrivateKeyWithSessionKey(backup.secret.ed25519_seed, material.sessionKey) }; accounts.push(account); }
           const next = { ...latest, accounts, publicKey: account.publicKey, encryptedPrivateKey: account.encryptedPrivateKey, activeAccountIndex: account.index };
           if (generation !== sessionGeneration || accountContext(latest) !== accountContext(state)) throw new Error("wallet locked or changed during account activation");
           await store.saveState(next);

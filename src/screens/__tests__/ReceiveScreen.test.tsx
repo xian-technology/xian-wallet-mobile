@@ -32,8 +32,12 @@ it("leads to the names, and shows the one others can pay by", async () => {
 });
 it("offers private setup after a failed public-address check without revealing any public address", async () => {
   mockReceive.mockRejectedValue(Error("Account not enrolled"));
-  const s = await render(<ReceiveScreen navigation={{ navigate: jest.fn() } as never} route={{} as never} />);
-  await s.findByText("Account not enrolled"); expect(s.queryByText("Copy address")).toBeNull();
+  const navigate = jest.fn();
+  const s = await render(<ReceiveScreen navigation={{ navigate } as never} route={{} as never} />);
+  await s.findByText("Account not enrolled");
+  await fireEvent.press(s.getByText("Open hybrid account keys"));
+  expect(navigate).toHaveBeenCalledWith("HybridKeys");
+  expect(s.queryByText("Copy address")).toBeNull();
   expect(s.getByText("Receive privately")).toBeTruthy();
   expect(s.queryByText("Get paid by name")).toBeNull();
 });

@@ -343,6 +343,7 @@ it("registers a strict native account and restores its durable sender after lock
     await controller.accountSecurity({ action: "verify", password, file });
     await controller.accountSecurity({ action: "submit" });
     await controller.accountSecurity({ action: "activate", sender });
+    expect(mockStoredState!.accounts!.map(({ name }) => name)).toEqual(["Account 1", "Hybrid account"]);
     await controller.lock();
     await controller.unlock("wallet-password");
     expect((await loadUnlockedWalletMaterial())?.state.publicKey).toBe(sender);

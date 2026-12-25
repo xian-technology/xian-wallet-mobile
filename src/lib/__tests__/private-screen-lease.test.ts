@@ -6,6 +6,8 @@ let mockPlatform: PrivateWalletPlatform;
 const mockSend = jest.fn();
 const mockFeeCap = jest.fn();
 const mockEstimate = jest.fn();
+const mockChiRate = jest.fn();
+const mockGetState = jest.fn();
 const mockPin: PrivateNodePin = {
   version: 1, trust: "validating-node", rpc_url: "http://localhost/", chain_id: "chain",
   first_block_hash: "1".repeat(64), pool_id: "2".repeat(64),
@@ -29,7 +31,7 @@ jest.mock("../wallet-controller", () => ({
   } }),
 }));
 jest.mock("../storage", () => ({ replaceWalletStateIfUnchanged: jest.fn() }));
-jest.mock("../network-client", () => ({ rpcClientForState: () => ({ sendCall: mockSend, estimatePrivateAllowance: mockEstimate }) }));
+jest.mock("../network-client", () => ({ rpcClientForState: () => ({ sendCall: mockSend, estimatePrivateAllowance: mockEstimate, getChiRate: mockChiRate, getState: mockGetState }) }));
 jest.mock("../local-activity", () => ({
   ...jest.requireActual("../local-activity"),
   saveLocalActivityTx: jest.fn(async () => undefined),
@@ -61,6 +63,19 @@ it("estimates the public allowance using the pinned network's budget", async () 
     kwargs: { to: "con_native_shielded_pool", amount: { __fixed__: "0.0000001" } },
   }, 410);
   expect(review?.chi).toBe(409);
+});
+
+it("reads the price of chi and the public XIAN from the selected node", async () => {
+  createPrivatePayments(jest.fn());
+  mockChiRate.mockResolvedValueOnce(500n).mockResolvedValueOnce(null);
+  expect(await mockPlatform.chiRate!()).toBe(500);
+  expect(await mockPlatform.chiRate!()).toBeNull();
+  mockGetState.mockImplementation(async (_contract, variable) => (variable === "balances" ? { __fixed__: "1.5" } : null));
+  expect(await mockPlatform.funds!("payer")).toEqual({ balance: "150000000", allowance: "0" });
+  expect(mockGetState.mock.calls).toEqual([
+    ["currency", "balances", ["payer"]],
+    ["currency", "approvals", ["payer", "con_native_shielded_pool"]],
+  ]);
 });
 
 it("invalidates old reviews before local signing when an account or screen leaves and returns", async () => {
