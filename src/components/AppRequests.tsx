@@ -69,6 +69,18 @@ function VerificationNotice({ verification }: { verification?: WalletConnectVeri
   return <Banner tone={notice.tone}>{notice.text}</Banner>;
 }
 
+const APPROVE_DELAY_MS = 500;
+
+/** A site can bring its question up right under a tap, so a yes has to wait until it has been there for a moment. */
+function useTooEarly(id?: number): boolean {
+  const [ready, setReady] = useState<number>();
+  useEffect(() => {
+    const timer = setTimeout(() => setReady(id), APPROVE_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [id]);
+  return ready !== id;
+}
+
 /** Runs one answer at a time, links to the transaction it sent, and tells why it failed. */
 function useAnswer(sync: () => void) {
   const { state, refresh, showToast } = useWallet();
@@ -113,17 +125,18 @@ function ConnectionFacts({ proposal, earlier }: { proposal: DappSessionProposal;
 interface ConnectionAnswers {
   earlier: WalletConnectSessionSummary[];
   busy: boolean;
+  tooEarly: boolean;
   reject: () => void;
   connect: (replaced: WalletConnectSessionSummary[]) => () => void;
 }
 
-function connectionAnswers({ earlier, busy, reject, connect }: ConnectionAnswers): AppDialogProps["actions"] {
+function connectionAnswers({ earlier, busy, tooEarly, reject, connect }: ConnectionAnswers): AppDialogProps["actions"] {
   const no = { title: "Reject", variant: "secondary", onPress: reject, disabled: busy } as const;
-  if (earlier.length === 0) return [no, { title: "Connect", onPress: connect([]), loading: busy }];
+  if (earlier.length === 0) return [no, { title: "Connect", onPress: connect([]), loading: busy, disabled: tooEarly }];
   const one = earlier.length === 1;
   return [
-    { title: one ? "Replace old connection" : "Replace old connections", onPress: connect(earlier), loading: busy },
-    { title: one ? "Keep both" : "Keep all", variant: "secondary", onPress: connect([]), disabled: busy },
+    { title: one ? "Replace old connection" : "Replace old connections", onPress: connect(earlier), loading: busy, disabled: tooEarly },
+    { title: one ? "Keep both" : "Keep all", variant: "secondary", onPress: connect([]), disabled: busy || tooEarly },
     no
   ];
 }
@@ -137,6 +150,7 @@ interface ConnectionQuestionProps {
 /** Each browser has a connection of its own, so only the user knows whether an earlier one is still in use. */
 function ConnectionQuestion({ proposal, sessions, sync }: ConnectionQuestionProps) {
   const { busy, run } = useAnswer(sync);
+  const tooEarly = useTooEarly(proposal?.id);
   const reject = () => { if (proposal) void run(() => rejectWalletConnectProposal(proposal.id)); };
   const earlier = sessions.filter(({ url }) => url !== undefined && url === proposal?.url);
   const connect = (replaced: WalletConnectSessionSummary[]) => () => {
@@ -148,7 +162,7 @@ function ConnectionQuestion({ proposal, sessions, sync }: ConnectionQuestionProp
       title={`Connect ${proposal?.name ?? "app"}?`}
       message="It will see your address and can ask you to sign. It cannot move funds without your approval."
       onRequestClose={reject}
-      actions={connectionAnswers({ earlier, busy, reject, connect })}
+      actions={connectionAnswers({ earlier, busy, tooEarly, reject, connect })}
     >
       {proposal && <ConnectionFacts proposal={proposal} earlier={earlier} />}
     </AppDialog>
@@ -221,6 +235,7 @@ function BroadTrustQuestion({ suggestion, busy, onCancel, onEnable }: BroadTrust
 
 function SignatureQuestion({ request, sync }: { request?: DappSessionRequest; sync: () => void }) {
   const { busy, run } = useAnswer(sync);
+  const tooEarly = useTooEarly(request?.id);
   const [scope, setScope] = useState<XianDappPolicyArgumentScope | null>(null);
   const [confirmingBroad, setConfirmingBroad] = useState(false);
 
@@ -242,7 +257,7 @@ function SignatureQuestion({ request, sync }: { request?: DappSessionRequest; sy
         onRequestClose={reject}
         actions={[
           { title: "Reject", variant: "secondary", onPress: reject, disabled: busy },
-          { title: "Approve", variant: "sign", onPress: scope === "any" ? () => setConfirmingBroad(true) : sign, loading: busy }
+          { title: "Approve", variant: "sign", onPress: scope === "any" ? () => setConfirmingBroad(true) : sign, loading: busy, disabled: tooEarly }
         ]}
       >
         {request && <SignatureFacts request={request} scope={scope} onChange={setScope} />}

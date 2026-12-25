@@ -1,5 +1,5 @@
 import React from "react";
-import { fireEvent, render, waitFor } from "@testing-library/react-native";
+import { act, fireEvent, render, waitFor } from "@testing-library/react-native";
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 
 const mockApproveWalletConnectRequest = jest.fn() as jest.Mock;
@@ -13,6 +13,7 @@ const mockShowToast = jest.fn() as jest.Mock;
 const mockRefreshBalances = jest.fn(async () => undefined) as jest.Mock;
 const mockNotifyActivityChanged = jest.fn() as jest.Mock;
 const mockOnSettled = jest.fn() as jest.Mock;
+let mockSubscriber: () => void;
 
 jest.mock("../../lib/wallet-context", () => ({
   useWallet: () => ({
@@ -35,7 +36,7 @@ jest.mock("../../lib/walletconnect", () => ({
   rejectWalletConnectRequest: (id: number) => mockRejectRequest(id),
   onSiteTransactionSettled: (listener: () => void) => mockOnSettled(listener),
   openWalletConnectLinks: (onError: (error: unknown) => void) => mockOpenLinks(onError),
-  subscribeWalletConnect: jest.fn(() => () => undefined),
+  subscribeWalletConnect: (listener: () => void) => { mockSubscriber = listener; return () => undefined; },
 }));
 
 import { AppRequests } from "../AppRequests";
@@ -53,8 +54,17 @@ function stateWith(partial: Record<string, unknown>) {
   }));
 }
 
+const readFor = (ms: number) => act(async () => { jest.advanceTimersByTime(ms); });
+
+async function renderQuestion() {
+  const screen = await render(<AppRequests />);
+  await readFor(500);
+  return screen;
+}
+
 describe("AppRequests", () => {
   beforeEach(() => {
+    jest.useFakeTimers();
     jest.clearAllMocks();
     stateWith({});
     mockOpenLinks.mockReturnValue(() => undefined);
@@ -90,7 +100,7 @@ describe("AppRequests", () => {
       ],
     }));
 
-    const screen = await render(<AppRequests />);
+    const screen = await renderQuestion();
     await waitFor(() =>
       expect(screen.getByText("Auto-approve any currency.transfer")).toBeTruthy()
     );
@@ -134,7 +144,7 @@ describe("AppRequests", () => {
       }],
     });
 
-    const screen = await render(<AppRequests />);
+    const screen = await renderQuestion();
 
     await waitFor(() => expect(screen.getByText(notice)).toBeTruthy());
   });
@@ -153,7 +163,7 @@ describe("AppRequests", () => {
       }],
     });
 
-    const screen = await render(<AppRequests />);
+    const screen = await renderQuestion();
 
     await waitFor(() => expect(screen.getByText("Not estimated")).toBeTruthy());
     expect(screen.getByText(/pay alice\[U\+202E\]ecilab/)).toBeTruthy();
@@ -176,7 +186,7 @@ describe("AppRequests", () => {
         },
       }],
     });
-    const screen = await render(<AppRequests />);
+    const screen = await renderQuestion();
     const text = String((await screen.findByText(/mallory/)).props.children);
     expect(text).toContain('"amount": 90071992547409930,');
     expect(text).toContain('"memo": "a \\"5n\\" b"');
@@ -197,7 +207,7 @@ describe("AppRequests", () => {
       }],
     });
 
-    const screen = await render(<AppRequests />);
+    const screen = await renderQuestion();
 
     await waitFor(() => expect(screen.getByText("777")).toBeTruthy());
     expect(screen.queryByText(/invisible or text-direction/)).toBeNull();
@@ -221,7 +231,7 @@ describe("AppRequests", () => {
       }],
     });
 
-    const screen = await render(<AppRequests />);
+    const screen = await renderQuestion();
 
     await waitFor(() => expect(screen.getByText(/x what the call needs \(312 chi\)/)).toBeTruthy());
     expect(screen.queryByText(/Use estimate/)).toBeNull();
@@ -229,7 +239,7 @@ describe("AppRequests", () => {
 
   it("connects an app after a yes and says so", async () => {
     stateWith({ proposals: [PROPOSAL] });
-    const screen = await render(<AppRequests />);
+    const screen = await renderQuestion();
     await fireEvent.press(screen.getByText("Connect"));
     await waitFor(() => expect(mockShowToast).toHaveBeenCalledWith("App connected.", "success", {}));
     expect(mockApproveProposal).toHaveBeenCalledWith(3, []);
@@ -239,20 +249,20 @@ describe("AppRequests", () => {
   it("says why an app could not be connected", async () => {
     stateWith({ proposals: [PROPOSAL] });
     mockApproveProposal.mockImplementation(async () => { throw new Error("Proposal expired"); });
-    const screen = await render(<AppRequests />);
+    const screen = await renderQuestion();
     await fireEvent.press(screen.getByText("Connect"));
     await waitFor(() => expect(mockShowToast).toHaveBeenCalledWith("Proposal expired", "danger"));
   });
 
   it("turns down a connection and a signature", async () => {
     stateWith({ proposals: [PROPOSAL] });
-    const proposal = await render(<AppRequests />);
+    const proposal = await renderQuestion();
     await fireEvent.press(proposal.getByText("Reject"));
     await waitFor(() => expect(mockRejectProposal).toHaveBeenCalledWith(3));
     await proposal.unmount();
 
     stateWith({ requests: [REQUEST] });
-    const request = await render(<AppRequests />);
+    const request = await renderQuestion();
     await fireEvent.press(request.getByText("Reject"));
     await waitFor(() => expect(mockRejectRequest).toHaveBeenCalledWith(12));
     expect(mockApproveProposal).not.toHaveBeenCalled();
@@ -262,7 +272,7 @@ describe("AppRequests", () => {
   it("says why a no could not be delivered", async () => {
     stateWith({ proposals: [PROPOSAL] });
     mockRejectProposal.mockImplementation(async () => { throw new Error("Relay is away"); });
-    const screen = await render(<AppRequests />);
+    const screen = await renderQuestion();
     await fireEvent.press(screen.getByText("Reject"));
     await waitFor(() => expect(mockShowToast).toHaveBeenCalledWith("Relay is away", "danger"));
   });
@@ -271,7 +281,7 @@ describe("AppRequests", () => {
     const { parseXianDappAction } = jest.requireMock<{ parseXianDappAction: jest.Mock }>("@xian-tech/provider");
     parseXianDappAction.mockReturnValue({ contract: "con_dao", function: "vote" });
     stateWith({ requests: [{ ...REQUEST, request: { method: "xian_sendCall", params: 5n } }] });
-    const screen = await render(<AppRequests />);
+    const screen = await renderQuestion();
     expect(screen.getByText("con_dao.vote")).toBeTruthy();
     expect(screen.getByText("5")).toBeTruthy();
     parseXianDappAction.mockReturnValue(null);
@@ -279,7 +289,7 @@ describe("AppRequests", () => {
 
   it("signs once without a rule, and says why it could not", async () => {
     stateWith({ requests: [REQUEST] });
-    const screen = await render(<AppRequests />);
+    const screen = await renderQuestion();
     await fireEvent.press(screen.getByText("Approve"));
     await waitFor(() => expect(mockShowToast).toHaveBeenCalledWith("Request approved.", "success", {}));
     expect(mockApproveWalletConnectRequest).toHaveBeenCalledWith(12, { trust: undefined });
@@ -292,7 +302,7 @@ describe("AppRequests", () => {
   it("links to the transaction an approval sent", async () => {
     stateWith({ requests: [REQUEST] });
     mockApproveWalletConnectRequest.mockImplementation(async () => "ABC123");
-    const screen = await render(<AppRequests />);
+    const screen = await renderQuestion();
     await fireEvent.press(screen.getByText("Approve"));
     await waitFor(() => expect(mockShowToast).toHaveBeenCalledWith("Request approved.", "success", {
       action: { label: "View transaction", url: "https://explorer.example/explorer/tx/ABC123" },
@@ -302,7 +312,7 @@ describe("AppRequests", () => {
   it("reads balances and history again once a site's transaction is through", async () => {
     const stop = jest.fn();
     mockOnSettled.mockReturnValue(stop);
-    const screen = await render(<AppRequests />);
+    const screen = await renderQuestion();
     expect(mockRefreshBalances).not.toHaveBeenCalled();
     (mockOnSettled.mock.calls[0][0] as () => void)();
     expect(mockRefreshBalances).toHaveBeenCalledTimes(1);
@@ -320,7 +330,7 @@ describe("AppRequests", () => {
 
     it.each([["Replace old connection", [3, ["old"]]], ["Keep both", [3, []]]])("asks what to do with it: %s", async (answer, call) => {
       stateWith({ proposals: [PROPOSAL], sessions: [OTHER, OLD] });
-      const screen = await render(<AppRequests />);
+      const screen = await renderQuestion();
       expect(screen.getByText(`Dapp is already connected.\n${day}, ${time}`)).toBeTruthy();
       expect(screen.queryByText("Connect")).toBeNull();
       await fireEvent.press(screen.getByText(answer));
@@ -330,7 +340,7 @@ describe("AppRequests", () => {
 
     it("replaces several at once", async () => {
       stateWith({ proposals: [PROPOSAL], sessions: [OLD, { ...OLD, topic: "older" }] });
-      const screen = await render(<AppRequests />);
+      const screen = await renderQuestion();
       expect(screen.getByText("Keep all")).toBeTruthy();
       await fireEvent.press(screen.getByText("Replace old connections"));
       await waitFor(() => expect(mockApproveProposal).toHaveBeenCalledWith(3, ["old", "older"]));
@@ -338,7 +348,7 @@ describe("AppRequests", () => {
 
     it("can still be rejected", async () => {
       stateWith({ proposals: [PROPOSAL], sessions: [OLD] });
-      const screen = await render(<AppRequests />);
+      const screen = await renderQuestion();
       await fireEvent.press(screen.getByText("Reject"));
       await waitFor(() => expect(mockRejectProposal).toHaveBeenCalledWith(3));
       expect(mockApproveProposal).not.toHaveBeenCalled();
@@ -349,7 +359,7 @@ describe("AppRequests", () => {
       ["sites that give no address", { proposals: [{ ...PROPOSAL, url: undefined }], sessions: [{ ...OLD, url: undefined }] }],
     ])("does not mean %s", async (_name, state) => {
       stateWith(state);
-      const screen = await render(<AppRequests />);
+      const screen = await renderQuestion();
       expect(screen.queryByText(/already connected/)).toBeNull();
       await fireEvent.press(screen.getByText("Connect"));
       await waitFor(() => expect(mockApproveProposal).toHaveBeenCalledWith(3, []));
@@ -357,7 +367,7 @@ describe("AppRequests", () => {
   });
 
   it("opens links from apps and shows why one failed", async () => {
-    await render(<AppRequests />);
+    await renderQuestion();
     const onError = mockOpenLinks.mock.calls[0][0] as (error: unknown) => void;
     onError(new Error("This link has expired."));
     expect(mockShowToast).toHaveBeenCalledWith("This link has expired.", "danger");
@@ -374,7 +384,7 @@ describe("AppRequests", () => {
   it.each([[0, "Approve", "exact"], [1, "Enable", "any"]])("does not carry rule %s over to the next request", async (index, yes, trust) => {
     stateWith({ requests: [FIRST, NEXT] });
     mockApproveWalletConnectRequest.mockImplementation(async () => stateWith({ requests: [NEXT] }));
-    const screen = await render(<AppRequests />);
+    const screen = await renderQuestion();
     await fireEvent(screen.getAllByRole("switch")[index], "valueChange", true);
     expect(on(screen)).toEqual([index === 0, index === 1]);
     await fireEvent.press(screen.getByText("Approve"));
@@ -386,13 +396,42 @@ describe("AppRequests", () => {
 
     await waitFor(() => expect(on(screen)).toEqual([false, false]));
     expect(screen.queryByText("Enable broad auto-approval?")).toBeNull();
+    await readFor(500);
     await fireEvent.press(screen.getByText("Approve"));
     await waitFor(() => expect(mockApproveWalletConnectRequest).toHaveBeenLastCalledWith(21, { trust: undefined }));
   });
 
+  const LATER = { ...PROPOSAL, id: 4 };
+  const CONNECTED = { topic: "old", name: "Dapp", url: PROPOSAL.url };
+  // A site can bring its question up right under a tap that was meant for the page behind it.
+  it.each([
+    ["Approve", { requests: [FIRST] }, { requests: [NEXT] }, mockApproveWalletConnectRequest],
+    ["Connect", { proposals: [PROPOSAL] }, { proposals: [LATER] }, mockApproveProposal],
+    ["Replace old connection", { proposals: [PROPOSAL], sessions: [CONNECTED] }, { proposals: [LATER], sessions: [CONNECTED] }, mockApproveProposal],
+    ["Keep both", { proposals: [PROPOSAL], sessions: [CONNECTED] }, { proposals: [LATER], sessions: [CONNECTED] }, mockApproveProposal],
+  ])("takes %s only once the question has been there for half a second", async (yes, first, next, answer) => {
+    stateWith(first);
+    const screen = await render(<AppRequests />);
+    await fireEvent.press(screen.getByText(yes));
+    await readFor(499);
+    await fireEvent.press(screen.getByText(yes));
+    expect(answer).not.toHaveBeenCalled();
+
+    await readFor(1);
+
+    // The next question starts its own half second.
+    stateWith(next);
+    await act(async () => { mockSubscriber(); });
+    await fireEvent.press(screen.getByText(yes));
+    expect(answer).not.toHaveBeenCalled();
+    await readFor(500);
+    await fireEvent.press(screen.getByText(yes));
+    expect(answer).toHaveBeenCalledTimes(1);
+  });
+
   it("takes a rule back when it is switched off again", async () => {
     stateWith({ requests: [FIRST] });
-    const screen = await render(<AppRequests />);
+    const screen = await renderQuestion();
     await fireEvent(screen.getAllByRole("switch")[0], "valueChange", true);
     await fireEvent(screen.getAllByRole("switch")[0], "valueChange", false);
     expect(on(screen)).toEqual([false, false]);
@@ -401,7 +440,7 @@ describe("AppRequests", () => {
   it("takes one answer only", async () => {
     stateWith({ proposals: [PROPOSAL] });
     mockApproveProposal.mockImplementation(() => new Promise(() => undefined));
-    const screen = await render(<AppRequests />);
+    const screen = await renderQuestion();
     await fireEvent.press(screen.getByText("Connect"));
     await fireEvent.press(screen.getByText("Reject"));
     expect(mockApproveProposal).toHaveBeenCalledTimes(1);

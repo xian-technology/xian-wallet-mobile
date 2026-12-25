@@ -26,6 +26,8 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-wallet-
 
 - A transaction you approved for a WalletConnect site can no longer be sent a
   second time after the app was closed before the site had its answer.
+- **Approve** and **Connect** wait half a second, so a site cannot bring its
+  question up right under a tap that was meant for something else.
 - When an earlier transaction got lost, the app says what to do.
 - A private payment that the node refuses no longer blocks private XIAN.
 - Tapping anywhere on a message with a link opens the link.
