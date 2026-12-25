@@ -17,7 +17,7 @@ jest.mock("../../lib/wallet-context", () => ({
   WalletProvider: ({ children }: { children: unknown }) => children,
   useWallet: () => ({ state: { loading: false, hasWallet: true, unlocked: mockUnlocked }, toast: null })
 }));
-jest.mock("@xian-tech/client", () => ({}), { virtual: true });
+jest.mock("@xian-tech/client", () => ({}));
 jest.mock("@xian-tech/provider", () => ({}), { virtual: true });
 jest.mock("react-native-qrcode-svg", () => () => null);
 jest.mock("../../components/AccountSwitcher", () => ({ AccountSwitcher: () => null }));

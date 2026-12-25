@@ -79,7 +79,7 @@ jest.mock("@scure/bip39", () => ({
 
 jest.mock("@scure/bip39/wordlists/english.js", () => ({
   wordlist: []
-}), { virtual: true });
+}));
 
 jest.mock("../crypto-polyfill", () => ({
   letScreenPaint: async () => undefined,

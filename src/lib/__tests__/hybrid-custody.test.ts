@@ -89,8 +89,7 @@ jest.mock(
   "@scure/bip39/wordlists/english.js",
   () => ({
     wordlist: []
-  }),
-  { virtual: true }
+  })
 );
 
 jest.mock("../crypto-polyfill", () => ({
