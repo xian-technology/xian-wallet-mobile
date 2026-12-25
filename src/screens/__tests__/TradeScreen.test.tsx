@@ -241,7 +241,7 @@ describe("TradeScreen", () => {
 
     feeOnTransfer = true;
     const { state, ...wallet } = mockUseWallet() as { state: Record<string, unknown> };
-    mockUseWallet.mockReturnValue({ ...wallet, state: { ...state } });
+    mockUseWallet.mockReturnValue({ ...wallet, state: { ...state, assetBalances: { currency: "999" } } });
     await screen.rerender(<TradeScreen navigation={navigation} route={route} />);
     await waitFor(() => expect(mockSaveDexAvailability).toHaveBeenCalledTimes(2));
 
@@ -250,6 +250,65 @@ describe("TradeScreen", () => {
     await waitFor(() => expect(mockSendTransaction).toHaveBeenCalledWith(expect.objectContaining({
       function: "swapExactTokensForTokens",
     })));
+  });
+
+  it("leaves the page alone when balances were read again and nothing changed", async () => {
+    approved = true;
+    const view = () => <TradeScreen navigation={{ navigate: jest.fn() } as never} route={{} as never} />;
+    const screen = await render(view());
+    await screen.findByText("Enter amount");
+    await fireEvent.changeText(screen.getAllByPlaceholderText("0.00")[0], "1");
+    await screen.findByText("Review swap");
+    mockGetTokenMetadata.mockClear();
+    const { state, ...wallet } = mockUseWallet() as { state: Record<string, unknown> };
+    // Every half minute the wallet marks the balances as loading, then puts the answer in.
+    mockUseWallet.mockReturnValue({ ...wallet, state: { ...state, balancesLoading: true } });
+    await screen.rerender(view());
+    expect(screen.queryByText("Loading markets…")).toBeNull();
+    expect(screen.getByText("Review swap")).toBeTruthy();
+    expect(mockGetTokenMetadata).not.toHaveBeenCalled();
+  });
+
+  it("shows a received amount without taking the page away", async () => {
+    xianBalance = "0.5";
+    approved = true;
+    const view = () => <TradeScreen navigation={{ navigate: jest.fn() } as never} route={{} as never} />;
+    const screen = await render(view());
+    await screen.findByText("Enter amount");
+    await fireEvent.changeText(screen.getAllByPlaceholderText("0.00")[0], "1");
+    expect(await screen.findByText("Not enough XIAN")).toBeTruthy();
+    xianBalance = "1000";
+    let nodeAnswers = () => {};
+    mockGetContractMethods.mockImplementationOnce(() => new Promise((resolve) => {
+      nodeAnswers = () => resolve([{ name: "swapExactTokensForTokens", arguments: [] }]);
+    }));
+    const { state, ...wallet } = mockUseWallet() as { state: Record<string, unknown> };
+    mockUseWallet.mockReturnValue({ ...wallet, state: { ...state, assetBalances: { currency: "1000" } } });
+    await screen.rerender(view());
+    expect(screen.queryByText("Loading markets…")).toBeNull();
+    await act(async () => nodeAnswers());
+    expect(await screen.findByText("Review swap")).toBeTruthy();
+
+    // The node is gone at the next change: what the page has stays.
+    mockGetContractMethods.mockImplementationOnce(async () => { throw new Error("offline"); });
+    mockUseWallet.mockReturnValue({ ...wallet, state: { ...state, assetBalances: { currency: "1001" } } });
+    await screen.rerender(view());
+    expect(screen.getByText("Review swap")).toBeTruthy();
+    expect(screen.queryByText(/is not deployed/)).toBeNull();
+  });
+
+  it("ignores the markets of a network that was left while they loaded", async () => {
+    const view = () => <TradeScreen navigation={{ navigate: jest.fn() } as never} route={{} as never} />;
+    let oldNetwork = () => {};
+    mockGetContractMethods.mockImplementationOnce(() => new Promise((resolve) => { oldNetwork = () => resolve([]); }));
+    const screen = await render(view());
+    const { state, ...wallet } = mockUseWallet() as { state: Record<string, unknown> };
+    mockUseWallet.mockReturnValue({ ...wallet, state: { ...state, activeNetworkId: "other", rpcUrl: "http://other" } });
+    await screen.rerender(view());
+    await screen.findByText("Enter amount");
+    await act(async () => oldNetwork());
+    expect(screen.queryByText(/is not deployed/)).toBeNull();
+    expect(screen.getByText("Enter amount")).toBeTruthy();
   });
 
   it("does not resend an unresolved swap from the same review", async () => {

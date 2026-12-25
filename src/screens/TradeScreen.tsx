@@ -1,6 +1,6 @@
 import { fixedUnits } from "@xian-tech/dex";
 import { fixed } from "@xian-tech/client";
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Animated, Keyboard, Pressable, TextInput, View } from "react-native";
 
 import { Banner, Statement, type Tone } from "../components/Banner";
@@ -42,10 +42,7 @@ import {
 import { chiToSupply, type ChiEstimate, type SendOutcome } from "../lib/rpc-client";
 import { NATIVE_TOKEN_CONTRACT, estimateSpend, nativeShortfallMessage } from "../lib/native-fee";
 import { useWallet } from "../lib/wallet-context";
-import {
-  loadDexAvailability,
-  saveDexAvailability,
-} from "../lib/storage";
+import { saveDexAvailability } from "../lib/storage";
 import { useTransactionReview } from "../lib/transaction-review";
 import {
   scheduleTransactionStatusToast,
@@ -154,40 +151,43 @@ export function TradeScreen({ navigation }: RootStackScreenProps<"Trade">) {
 
   const networkKey = dexNetworkKey(state);
 
-  const refreshSnapshot = useCallback(async (force = false) => {
-    setSnapshotLoading(true);
-    setSnapshotError(null);
-    setError(null);
-    try {
-      if (!force) {
-        const cached = await loadDexAvailability(networkKey).catch(() => null);
-        if (cached?.contract !== DEX_ROUTER) {
-          setSnapshot(null);
-        }
-      }
-      const next = await loadDexSnapshot(state, rpc);
-      setSnapshot(next);
-      if (next.available) {
-        await saveDexAvailability({
-          networkKey,
-          contract: DEX_ROUTER,
-          checkedAt: new Date().toISOString(),
-        });
-      } else {
-        setSnapshotError(next.reason ?? "DEX is not deployed on this network.");
-      }
-    } catch (caught) {
-      const message = caught instanceof Error ? caught.message : "Couldn't load DEX markets.";
-      setSnapshot(unavailableSnapshot(message));
-      setSnapshotError(message);
-    } finally {
-      setSnapshotLoading(false);
+  const latestState = useRef(state);
+  latestState.current = state;
+  /** What the wallet knows that the snapshot also shows. The state itself is new at every look at the balances. */
+  const holdings = JSON.stringify([state.assetBalances, state.watchedAssets.map(({ contract, decimals }) => [contract, decimals])]);
+  const latestHoldings = useRef(holdings);
+  latestHoldings.current = holdings;
+  const loadedHoldings = useRef(holdings);
+  const loads = useRef(0);
+
+  /** Loads markets, balances and allowances. Quietly, the page stays usable and keeps what it has if this fails. */
+  const refreshSnapshot = useCallback(async (quiet = false) => {
+    const id = ++loads.current;
+    loadedHoldings.current = latestHoldings.current;
+    if (!quiet) {
+      setSnapshotLoading(true);
+      setSnapshotError(null);
+      setError(null);
     }
-  }, [networkKey, rpc, state]);
+    const next = await loadDexSnapshot(latestState.current, rpc).catch((caught: unknown) =>
+      unavailableSnapshot(caught instanceof Error ? caught.message : "Couldn't load DEX markets."));
+    if (id !== loads.current || (quiet && !next.available)) return;
+    setSnapshot(next);
+    setSnapshotError(next.available ? null : next.reason ?? "DEX is not deployed on this network.");
+    setSnapshotLoading(false);
+    if (next.available) {
+      await saveDexAvailability({ networkKey, contract: DEX_ROUTER, checkedAt: new Date().toISOString() })
+        .catch(() => undefined); // Only remembers the answer for the next start.
+    }
+  }, [networkKey, rpc, state.publicKey]);
 
   useEffect(() => {
-    void refreshSnapshot(true);
+    void refreshSnapshot();
   }, [refreshSnapshot]);
+
+  useEffect(() => {
+    if (snapshot?.available && loadedHoldings.current !== holdings) void refreshSnapshot(true);
+  }, [holdings, refreshSnapshot, snapshot]);
 
   const tokens = useMemo(() => sortedDexTokens(snapshot), [snapshot]);
 
@@ -294,7 +294,7 @@ export function TradeScreen({ navigation }: RootStackScreenProps<"Trade">) {
       }
       if (transactionSucceeded(result)) {
         successTap();
-        await refreshSnapshot(true);
+        await refreshSnapshot();
         setApprovalNotice("Approval complete. Review and send the swap.");
         void refreshBalances();
       } else {
@@ -322,7 +322,7 @@ export function TradeScreen({ navigation }: RootStackScreenProps<"Trade">) {
   const handleReview = async (wanted = amount, canLower = isMax): Promise<void> => {
     const context = review.capture();
     if (!snapshot?.available) {
-      await refreshSnapshot(true);
+      await refreshSnapshot();
     }
     if (!snapshot?.available) {
       setError(snapshotError ?? "DEX market data is not loaded.");
@@ -601,7 +601,7 @@ export function TradeScreen({ navigation }: RootStackScreenProps<"Trade">) {
             setReviewedSwap(null);
           }}
         />
-        <Button title="Reload markets" icon="refresh-cw" variant="ghost" onPress={() => { lightTap(); void refreshSnapshot(true); }} />
+        <Button title="Reload markets" icon="refresh-cw" variant="ghost" onPress={() => { lightTap(); void refreshSnapshot(); }} />
       </Disclosure>
 
       <Sheet visible={pickerKind !== null} title={pickerKind === "from" ? "You pay with" : "You receive"} onClose={() => setPickerKind(null)}>

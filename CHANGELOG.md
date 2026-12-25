@@ -29,3 +29,5 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-wallet-
 - **Lock wallet** locks at once, also while the node is slow, and a page that
   was still loading no longer opens the wallet again or brings back the network
   you left.
+- The swap page no longer reloads all markets twice a minute, which blocked its
+  button and hid messages. It follows your balances quietly.
