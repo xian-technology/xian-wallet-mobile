@@ -66,6 +66,8 @@ import {
   loadDexAvailability,
   loadRememberedNames,
   rememberName,
+  loadSentForSite,
+  saveSentForSite,
   loadBiometricSessionKey,
   loadUnlockedSession,
   removeTrustedDappPolicy,
@@ -344,6 +346,24 @@ describe("remembered names", () => {
     for (const broken of ["{", "7", "null", JSON.stringify({ "local|alice": "alice" })]) {
       saved = broken;
       await expect(loadRememberedNames("local|alice")).resolves.toEqual([]);
+    }
+  });
+});
+
+describe("transactions sent for sites", () => {
+  it("remembers the newest 50, also when two are saved at once or the record is broken", async () => {
+    let saved: string | null = "{";
+    (mockAsyncStorage.getItem as jest.Mock).mockImplementation(async () => saved);
+    (mockAsyncStorage.setItem as jest.Mock).mockImplementation(async (...args: unknown[]) => { saved = String(args[1]); });
+    await expect(loadSentForSite("site:0")).resolves.toBeUndefined();
+    await Promise.all(Array.from({ length: 51 }, (_, id) => saveSentForSite(`site:${id}`, `HASH${id}`)));
+    await expect(loadSentForSite("site:0")).resolves.toBeUndefined();
+    await expect(loadSentForSite("site:1")).resolves.toBe("HASH1");
+    await expect(loadSentForSite("site:50")).resolves.toBe("HASH50");
+    await expect(loadSentForSite("other:50")).resolves.toBeUndefined();
+    for (const broken of ["null", "7", "[null, 3]"]) {
+      saved = broken;
+      await expect(loadSentForSite("site:50")).resolves.toBeUndefined();
     }
   });
 });

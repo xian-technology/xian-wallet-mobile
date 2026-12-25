@@ -100,7 +100,10 @@ jest.mock(
   // virtual mock of a resolvable package leaks into later test files).
   { virtual: true }
 );
+const mockSentForSites = new Map<string, string>();
 jest.mock("../storage", () => ({
+  loadSentForSite: jest.fn(async (request: string) => mockSentForSites.get(request)),
+  saveSentForSite: jest.fn(async (request: string, txHash: string) => { mockSentForSites.set(request, txHash); }),
   loadWalletState: jest.fn(async () => null),
   updateWalletState: jest.fn(async () => null),
   touchTrustedDappPolicy: jest.fn(async () => undefined),
@@ -155,7 +158,8 @@ jest.mock("../rpc-client", () => ({
     async broadcastSignedTransaction(...args: unknown[]) {
       return mockBroadcast(...args);
     }
-    async sendCall(input: Record<string, unknown>) {
+    async sendCall({ onPreparedTransaction, ...input }: Record<string, unknown>) {
+      await (onPreparedTransaction as jest.Mock | undefined)?.({ txHash: "SENT" });
       return mockBroadcast({ payload: {
         sender: MOCK_ACCOUNT, contract: input.contract, function: input.function,
         kwargs: input.kwargs, chain_id: input.chainId, nonce: 1,
@@ -410,6 +414,43 @@ describe("WalletConnect request resolution", () => {
     await expect(approveWalletConnectRequest(await queueSendCall())).resolves.toBe("SENT");
     // An error would make the site send it again.
     expect(mockRespondSessionRequest).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["asks", false],
+    ["follows a rule", true],
+  ])("never sends the same request twice when WalletConnect hands it over again: %s", async (_case, matched) => {
+    // WalletConnect keeps a request without an answer and hands it over again at the next start.
+    const again = async (id: number) => {
+      mockHandlers.get("session_request")?.({ id, topic: "topic", params: {
+        chainId: `xian:${MOCK_CHAIN_ID}`,
+        request: { method: "xian_sendCall", params: { intent: { contract: "currency", function: "transfer", chi: 10 } } },
+      } });
+      await flush();
+      await flush();
+    };
+    mockBroadcast.mockImplementation(async () => { throw new Error("the app was closed"); });
+    mockRespondSessionRequest.mockImplementationOnce(async () => { throw new Error("relay is away"); });
+    const id = await queueSendCall();
+    await expect(approveWalletConnectRequest(id)).rejects.toThrow();
+    mockProvider.findMatchingXianDappPolicy.mockImplementationOnce(() => ({ matched, policy: { id: "rule" } }));
+
+    await again(id);
+
+    expect(mockBroadcast).toHaveBeenCalledTimes(1);
+    expect(queuedRequest(id)).toBeUndefined();
+    expect(mockRespondSessionRequest).toHaveBeenLastCalledWith({ topic: "topic", response: {
+      id, result: { submitted: true, admission: "unknown", finalized: false, txHash: "SENT" },
+    } });
+    mockProvider.findMatchingXianDappPolicy.mockReset().mockReturnValue({ matched: false });
+  });
+
+  it("sends although the transaction cannot be noted, or another site used the same request id", async () => {
+    mockStorage.saveSentForSite.mockImplementationOnce(async () => { throw new Error("storage is full"); });
+    mockSentForSites.set(`other-site:${nextRequestId}`, "OTHER");
+    mockBroadcast.mockImplementation(async () => ({ txHash: "SENT", submitted: true, admission: "accepted", finalized: false }));
+    await expect(approveWalletConnectRequest(await queueSendCall())).resolves.toBe("SENT");
+    expect(mockStorage.loadSentForSite).toHaveBeenLastCalledWith(expect.stringMatching(/^topic:/));
   });
 
   it("answers once, also when the trust rule cannot be saved", async () => {

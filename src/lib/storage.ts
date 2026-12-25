@@ -18,6 +18,9 @@ const BIOMETRIC_ENABLED_KEY = "xian_biometric_enabled";
 const CONTACTS_KEY = "xian_contacts";
 const DEX_AVAILABILITY_KEY = "xian_dex_availability";
 const REMEMBERED_NAMES_KEY = "xian_remembered_names";
+const SENT_FOR_SITES_KEY = "xian_sent_for_sites";
+// WalletConnect hands over only requests that did not expire yet, so the newest are enough.
+const MAX_SENT_FOR_SITES = 50;
 
 async function getSecureStoreItem(
   key: string,
@@ -410,6 +413,31 @@ export async function loadRememberedNames(accountKey: string): Promise<string[]>
 export async function rememberName(accountKey: string, name: string): Promise<void> {
   const others = (await loadRememberedNames(accountKey)).filter((other) => other !== name);
   await AsyncStorage.setItem(REMEMBERED_NAMES_KEY, JSON.stringify({ ...(await loadNameBook()), [accountKey]: [...others, name] }));
+}
+
+type SentForSite = [request: string, txHash: string];
+
+async function loadSentForSites(): Promise<SentForSite[]> {
+  try {
+    const sent: unknown = JSON.parse((await AsyncStorage.getItem(SENT_FOR_SITES_KEY)) ?? "[]");
+    return Array.isArray(sent) ? sent.filter(Array.isArray) as SentForSite[] : [];
+  } catch {
+    return [];
+  }
+}
+
+/** The transaction that was signed for a site's request, also if the app was closed before the site had its answer. */
+export async function loadSentForSite(request: string): Promise<string | undefined> {
+  return (await loadSentForSites()).find(([sentFor]) => sentFor === request)?.[1];
+}
+
+const sentForSiteWrites = new OperationQueue();
+
+export function saveSentForSite(request: string, txHash: string): Promise<void> {
+  return sentForSiteWrites.run(async () => {
+    const sent: SentForSite[] = [[request, txHash], ...(await loadSentForSites())];
+    await AsyncStorage.setItem(SENT_FOR_SITES_KEY, JSON.stringify(sent.slice(0, MAX_SENT_FOR_SITES)));
+  });
 }
 
 // Contacts

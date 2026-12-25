@@ -30,7 +30,9 @@ import {
 } from "@xian-tech/provider";
 
 import {
+  loadSentForSite,
   loadWalletState,
+  saveSentForSite,
   touchTrustedDappPolicy,
   updateWalletState,
   upsertTrustedDappPolicy,
@@ -378,11 +380,15 @@ function requireIntentChain(intent: XianTransactionIntent, chainId: string): voi
   }
 }
 
+/** Request ids are unique per site only. */
+const sentForSiteKey = ({ topic, id }: DappSessionRequest): string => `${topic}:${id}`;
+
 async function executeXianRequest(
-  request: XianProviderRequest,
+  pending: DappSessionRequest,
   expectedChainId?: string,
   expectedAccount?: string
 ): Promise<unknown> {
+  const { request } = pending;
   const { state, privateKey, rpc, chainId } = await executionContext(expectedChainId);
   if (expectedAccount && expectedAccount !== state.publicKey) {
     throw new Error("WalletConnect session is approved for a different account");
@@ -500,7 +506,9 @@ async function executeXianRequest(
         mode: mode as BroadcastMode | undefined,
         waitForTx: waitForTx as boolean | undefined,
         timeoutMs: timeoutMs as number | undefined,
-        pollIntervalMs: pollIntervalMs as number | undefined
+        pollIntervalMs: pollIntervalMs as number | undefined,
+        // Before it is sent: WalletConnect hands a request without an answer over again at the next start.
+        onPreparedTransaction: ({ txHash }) => saveSentForSite(sentForSiteKey(pending), txHash).catch(() => undefined)
       });
       await recordSubmittedTransaction(rpc, state, {
         sender: state.publicKey, contract: txIntent.contract,
@@ -770,7 +778,7 @@ async function serveRequest(
   try {
     const authorization = authorizePendingRequest(client, pending);
     const result = await executeXianRequest(
-      pending.request,
+      pending,
       authorization.chainId,
       authorization.account
     );
@@ -860,6 +868,11 @@ function attachListeners(client: WalletKitClient): void {
       } catch (error) {
         await respondWithError(client, pending, error);
         emitChange();
+        return;
+      }
+      const txHash = await loadSentForSite(sentForSiteKey(pending));
+      if (txHash) {
+        await respondWithResult(client, pending, { submitted: true, admission: "unknown", finalized: false, txHash });
         return;
       }
       const siteChi = siteChiSendCall(pending.request);
