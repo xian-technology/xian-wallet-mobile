@@ -13,6 +13,7 @@ import { saveFile } from "../../lib/private-files";
 import { useTask } from "../../lib/use-task";
 import { parseWalletBackupJson } from "../../lib/wallet-backup";
 import { useWallet } from "../../lib/wallet-context";
+import { endOrphanedSessions } from "../../lib/walletconnect";
 
 export function BackupScreen() {
   const { controller, refresh, updatePrefs, showToast } = useWallet();
@@ -54,6 +55,7 @@ export function BackupScreen() {
     const replaced = await importing.run(async () => {
       if (!controller || !file) return;
       await controller.importWalletBackup(parseWalletBackupJson(file.json.trim()), password);
+      void endOrphanedSessions().catch(() => undefined); // A site that cannot be told now is told at the next start.
       await updatePrefs({ phraseUnsaved: false });
       await refresh();
     }, "Wallet imported.");

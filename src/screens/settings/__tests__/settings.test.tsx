@@ -235,6 +235,8 @@ describe("backup", () => {
     await fireEvent.press(screen.getByText("Replace"));
     await waitFor(() => expect(controller.importWalletBackup).toHaveBeenCalledWith(backup, "file-pass"));
     expect(updatePrefs).toHaveBeenCalledWith({ phraseUnsaved: false });
+    // Sites were connected to the accounts that are gone.
+    await waitFor(() => expect(mockEndSessions).toHaveBeenCalledTimes(1));
   });
 
   it("refuses a file that is no backup", async () => {

@@ -36,3 +36,4 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-wallet-
 - A request from a site still shows when the node cannot be reached.
 - A link that connects nothing no longer replaces the connection waiting for
   you to unlock.
+- Importing a backup ends the connections of the wallet it replaces.
