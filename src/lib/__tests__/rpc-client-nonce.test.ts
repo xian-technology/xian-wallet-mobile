@@ -49,6 +49,26 @@ describe("mobile automatic nonce ownership", () => {
     expect(broadcasts).toBe(1);
   });
 
+  it("says what to do when an earlier transaction got lost", async () => {
+    const json = (result: unknown) => new Response(JSON.stringify({ result }), { status: 200 });
+    global.fetch = jest.fn(async (input: unknown) => {
+      const url = new URL(String(input));
+      if (url.pathname === "/status") return json({ node_info: { network: "lost-send" } });
+      if (url.pathname === "/abci_query") return json({ response: { code: 0, value: btoa("7") } });
+      throw new Error("offline");
+    }) as unknown as typeof fetch;
+    const client = new XianRpcClient("http://127.0.0.1:26657");
+    client.receiptWithin = async () => null;
+    const send = () => client.sendTransaction({
+      privateKey: "11".repeat(32), contract: "currency", function: "transfer",
+      kwargs: { to: "ab".repeat(32), amount: 1 }, chi: 500
+    });
+    await expect(send()).resolves.toMatchObject({ admission: "unknown", finalized: false });
+    await expect(send()).rejects.toThrow(
+      "An earlier transaction of this account is not confirmed yet. Wait for it. If it does not arrive within 10 minutes, close the app completely and open it again."
+    );
+  });
+
   it.each([false, true])("submits simultaneous wallet sends with distinct nonces (shared wrappers: %s)", async (shared) => {
     let nextNonce = 7;
     const nonces: number[] = [];

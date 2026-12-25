@@ -24,6 +24,8 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-wallet-
 
 ### Fixed
 
+- When an earlier transaction got lost, the app says what to do.
+- A private payment that the node refuses no longer blocks private XIAN.
 - Tapping anywhere on a message with a link opens the link.
 - A new hybrid account is no longer called "Recovered account".
 - **Lock wallet** locks at once, also while the node is slow, and a page that

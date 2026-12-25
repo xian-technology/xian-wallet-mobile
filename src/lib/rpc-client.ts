@@ -14,6 +14,7 @@ import {
   lookupAccount,
   type NameOwnerClient,
   type NamedAccount,
+  NonceReservationError,
   type SimulateRequest,
   type TransactionReceipt,
   type TransactionSubmission,
@@ -33,6 +34,10 @@ import {
 import { assertRpcTransportAllowed, ChainMismatchError, requireConfiguredChain } from "./network-security";
 import { SimulationFailedError, simulationFailure } from "./simulation";
 import { watchTransfers, type ReceivedAmount } from "./transfer-feed";
+
+/** Nodes drop a waiting transaction after five minutes. The client forgets it with the app. */
+const EARLIER_SEND_OPEN = "An earlier transaction of this account is not confirmed yet. Wait for it. " +
+  "If it does not arrive within 10 minutes, close the app completely and open it again.";
 
 export interface BalanceResult {
   contract: string;
@@ -573,7 +578,7 @@ export class XianRpcClient {
         signMessage: () => { throw new Error("transaction required"); },
         signTransaction: tx => this.signTransaction(privateKey, tx, beforeSign)
       }
-    });
+    }).catch((error) => { throw error instanceof NonceReservationError ? new Error(EARLIER_SEND_OPEN) : error; });
   }
 
   /** The receipt of an admitted transaction, or null when none arrives in time. */
