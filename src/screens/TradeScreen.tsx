@@ -186,8 +186,9 @@ export function TradeScreen({ navigation }: RootStackScreenProps<"Trade">) {
   }, [refreshSnapshot]);
 
   useEffect(() => {
-    if (snapshot?.available && loadedHoldings.current !== holdings) void refreshSnapshot(true);
-  }, [holdings, refreshSnapshot, snapshot]);
+    // A load the user waits for goes first: a quiet one would replace its answer.
+    if (!snapshotLoading && snapshot?.available && loadedHoldings.current !== holdings) void refreshSnapshot(true);
+  }, [holdings, refreshSnapshot, snapshot, snapshotLoading]);
 
   const tokens = useMemo(() => sortedDexTokens(snapshot), [snapshot]);
 

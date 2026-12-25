@@ -135,6 +135,14 @@ describe("saving private money", () => {
     expect(mockStored).toEqual({ ...wallet, ...mockMeanwhile, privateProfiles: [next], privateRevision: 1 });
   });
 
+  it("starts with a wallet that has none", async () => {
+    const { privateProfiles: _none, ...fresh } = wallet;
+    mockStored = fresh;
+    expect(await mockPlatform.read("local")).toBeNull();
+    await mockPlatform.save("local", null, next);
+    expect(mockStored).toEqual({ ...fresh, privateProfiles: [next], privateRevision: 1 });
+  });
+
   it.each([
     ["the profile", { privateProfiles: [{ ...next, backup: "newer" }] }],
     ["the network", { activeNetworkId: "other" }],

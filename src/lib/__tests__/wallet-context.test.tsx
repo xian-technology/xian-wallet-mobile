@@ -155,6 +155,18 @@ describe("what belongs to one network and account", () => {
     expect(screen.getByText("locked")).toBeTruthy();
   });
 
+  it.each([
+    { watchedAssets: [{ contract: "currency", icon: "data:" }] },
+    { assetNetworkStates: { a: { currency: { status: "available" } } } },
+  ])("shows what the node tells about the tokens: %j", async (told) => {
+    node("a");
+    mockWallet = on("a");
+    mockLoadIcons.mockImplementationOnce(async (state) => ({ ...(state as object), ...told }));
+    await render(<WalletProvider><Page /></WalletProvider>);
+    await wait(0);
+    expect(wallet.state).toMatchObject(told);
+  });
+
   it("does not go back to the network it left when its icons come late", async () => {
     node("a"); node("b");
     mockWallet = on("a");

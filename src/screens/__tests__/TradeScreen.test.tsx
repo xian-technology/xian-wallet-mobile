@@ -264,7 +264,7 @@ describe("TradeScreen", () => {
     // Every half minute the wallet marks the balances as loading, then puts the answer in.
     mockUseWallet.mockReturnValue({ ...wallet, state: { ...state, balancesLoading: true } });
     await screen.rerender(view());
-    expect(screen.queryByText("Loading markets…")).toBeNull();
+    expect(screen.queryByLabelText("Loading markets…")).toBeNull();
     expect(screen.getByText("Review swap")).toBeTruthy();
     expect(mockGetTokenMetadata).not.toHaveBeenCalled();
   });
@@ -285,7 +285,7 @@ describe("TradeScreen", () => {
     const { state, ...wallet } = mockUseWallet() as { state: Record<string, unknown> };
     mockUseWallet.mockReturnValue({ ...wallet, state: { ...state, assetBalances: { currency: "1000" } } });
     await screen.rerender(view());
-    expect(screen.queryByText("Loading markets…")).toBeNull();
+    expect(screen.queryByLabelText("Loading markets…")).toBeNull();
     await act(async () => nodeAnswers());
     expect(await screen.findByText("Review swap")).toBeTruthy();
 
@@ -295,6 +295,27 @@ describe("TradeScreen", () => {
     await screen.rerender(view());
     expect(screen.getByText("Review swap")).toBeTruthy();
     expect(screen.queryByText(/is not deployed/)).toBeNull();
+  });
+
+  it("ends a reload that was asked for although balances change and the node fails meanwhile", async () => {
+    approved = true;
+    const view = () => <TradeScreen navigation={{ navigate: jest.fn() } as never} route={{} as never} />;
+    const screen = await render(view());
+    await screen.findByText("Enter amount");
+    await fireEvent.press(screen.getByText(/^Limits:/));
+    let nodeAnswers = () => {};
+    mockGetContractMethods.mockImplementationOnce(() => new Promise((resolve) => {
+      nodeAnswers = () => resolve([{ name: "swapExactTokensForTokens", arguments: [] }]);
+    }));
+    await fireEvent.press(screen.getByText("Reload markets"));
+    expect(screen.getByLabelText("Loading markets…")).toBeTruthy();
+    mockGetContractMethods.mockImplementationOnce(async () => { throw new Error("offline"); });
+    const { state, ...wallet } = mockUseWallet() as { state: Record<string, unknown> };
+    mockUseWallet.mockReturnValue({ ...wallet, state: { ...state, assetBalances: { currency: "999" } } });
+    await screen.rerender(view());
+    await act(async () => nodeAnswers());
+    expect(await screen.findByText("Enter amount")).toBeTruthy();
+    expect(screen.queryByLabelText("Loading markets…")).toBeNull();
   });
 
   it("ignores the markets of a network that was left while they loaded", async () => {
