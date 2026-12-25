@@ -9,22 +9,25 @@ const mockExtend = jest.fn(async (): Promise<number | null> => Date.now() + 300_
 jest.mock("../wallet-controller", () => ({
   createWalletController: () => ({}),
   extendUnlockedSession: () => mockExtend(),
-  loadUnlockedWalletMaterial: async () => ({ expiresAt: 1_800_000_000_000 + 300_000 })
+  loadUnlockedWalletMaterial: async () => mockSession
 }));
 jest.mock("../storage", () => ({
   loadWalletState: async () => mockWallet,
-  loadContacts: async () => [],
+  loadContacts: () => mockLoadContacts(),
   updateWalletState: async (update: (state: unknown) => unknown) => (mockWallet = update(mockWallet))
 }));
+const mockLoadContacts = jest.fn(async (): Promise<never[]> => []);
 const mockSuccessTap = jest.fn();
 jest.mock("../haptics", () => ({ successTap: () => mockSuccessTap() }));
-jest.mock("../asset-icons", () => ({ loadMissingAssetIcons: async (state: unknown) => state }));
+const mockLoadIcons = jest.fn(async (state: unknown) => state);
+jest.mock("../asset-icons", () => ({ loadMissingAssetIcons: (state: unknown) => mockLoadIcons(state) }));
 jest.mock("../network-client", () => ({ rpcClientForState: ({ rpcUrl }: { rpcUrl: string }) => mockNodes[rpcUrl] }));
 
 const mockSavePreferences = jest.fn(async (_: object) => undefined);
 jest.mock("../preferences", () => ({ DEFAULT_PREFERENCES: {}, loadPreferences: async () => ({}), savePreferences: (prefs: object) => mockSavePreferences(prefs) }));
 
 let mockWallet: unknown = null;
+let mockSession: { expiresAt: number } | null;
 /** Each node's answers, given when the test says so. */
 const mockNodes: Record<string, { getMultipleBalanceResults: jest.Mock; signingChainId: jest.Mock; lookupAccount: jest.Mock; watchTransfers: jest.Mock }> = {};
 
@@ -40,6 +43,7 @@ beforeEach(() => {
   jest.useFakeTimers({ now: START });
   mockExtend.mockClear();
   mockWallet = null;
+  mockSession = { expiresAt: START + 300_000 };
 });
 afterEach(() => jest.useRealTimers());
 
@@ -128,6 +132,55 @@ describe("what belongs to one network and account", () => {
     expect(xian()).toBe("500");
     await show(next);
     expect(xian()).toBeUndefined();
+  });
+
+  /** A node that has yet to answer for the icon of a token. */
+  function slowIcons() {
+    let found = (_state: unknown) => {};
+    mockLoadIcons.mockImplementationOnce(() => new Promise((resolve) => { found = resolve; }));
+    return (state: unknown) => act(async () => found(state));
+  }
+
+  it("locks at once, also when the node is slow", async () => {
+    node("a");
+    mockWallet = on("a");
+    const screen = await render(<WalletProvider><Page /></WalletProvider>);
+    await wait(0);
+    const answer = slowIcons();
+    mockSession = null;
+    await act(async () => { void wallet.refresh(); });
+    expect(screen.getByText("locked")).toBeTruthy();
+    await answer({ ...on("a"), watchedAssets: [{ contract: "currency", icon: "data:" }] });
+    expect(wallet.state.watchedAssets).toEqual([{ contract: "currency", icon: "data:" }]);
+    expect(screen.getByText("locked")).toBeTruthy();
+  });
+
+  it("does not go back to the network it left when its icons come late", async () => {
+    node("a"); node("b");
+    mockWallet = on("a");
+    await render(<WalletProvider><Page /></WalletProvider>);
+    await wait(0);
+    const answer = slowIcons();
+    await act(async () => { void wallet.refresh(); });
+    mockWallet = on("b");
+    await act(() => wallet.refresh());
+    await answer({ ...on("a"), watchedAssets: [{ contract: "con_a" }] });
+    expect(wallet.state).toMatchObject({ rpcUrl: "b", watchedAssets: [{ contract: "currency" }] });
+    expect(wallet.rpc).toBe(mockNodes.b);
+  });
+
+  it("stays locked when an earlier refresh was still reading the session", async () => {
+    node("a");
+    mockWallet = on("a");
+    const screen = await render(<WalletProvider><Page /></WalletProvider>);
+    await wait(0);
+    let contactsRead = (_contacts: never[]) => {};
+    mockLoadContacts.mockImplementationOnce(() => new Promise((resolve) => { contactsRead = resolve; }));
+    await act(async () => { void wallet.refresh(); });
+    mockSession = null;
+    await act(() => wallet.refresh());
+    await act(async () => contactsRead([]));
+    expect(screen.getByText("locked")).toBeTruthy();
   });
 
   it("ignores a late answer from the network it left", async () => {

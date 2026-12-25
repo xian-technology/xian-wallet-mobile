@@ -146,6 +146,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   const [activityRefreshRequest, setActivityRefreshRequest] = useState<ActivityRefreshRequest | null>(null);
   const rpcRef = useRef(new XianRpcClient("http://127.0.0.1:26657"));
   const sessionDeadline = useRef(0);
+  const refreshesAsked = useRef(0);
   const balancesAsked = useRef(0);
   const balancesShown = useRef(0);
   const toastTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -195,15 +196,15 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   }, [activityKey]);
 
   const refresh = useCallback(async () => {
-    let walletState = await loadWalletState();
+    const id = ++refreshesAsked.current;
+    // A later refresh knows about everything that happened since, such as a lock.
+    const outdated = () => id !== refreshesAsked.current;
+    const walletState = await loadWalletState();
     const session = await loadUnlockedWalletMaterial();
     const contacts = await loadContacts();
+    if (outdated()) return;
 
-    if (walletState) {
-      rpcRef.current = rpcClientForState(walletState);
-      walletState = await loadMissingAssetIcons(walletState, (contract) =>
-        rpcRef.current.getTokenMetadata(contract));
-    }
+    if (walletState) rpcRef.current = rpcClientForState(walletState);
 
     const activePreset = walletState
       ? walletState.networkPresets.find((p) => p.id === walletState.activeNetworkId) ?? walletState.networkPresets[0]
@@ -239,6 +240,13 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       assetBalances: walletState && balanceOwner(walletState) === balanceOwner(prev) ? prev.assetBalances : {},
       contacts,
     }));
+
+    // Icons come from the node. Nothing above waits for it: a lock least of all.
+    if (!walletState) return;
+    const { watchedAssets, assetNetworkStates } = await loadMissingAssetIcons(walletState, (contract) =>
+      rpcClientForState(walletState).getTokenMetadata(contract));
+    if (outdated() || watchedAssets === walletState.watchedAssets && assetNetworkStates === walletState.assetNetworkStates) return;
+    setState((prev) => ({ ...prev, watchedAssets, assetNetworkStates: assetNetworkStates ?? {} }));
   }, []);
 
   const refreshBalances = useCallback(async () => {

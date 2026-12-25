@@ -26,3 +26,6 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-wallet-
 
 - Tapping anywhere on a message with a link opens the link.
 - A new hybrid account is no longer called "Recovered account".
+- **Lock wallet** locks at once, also while the node is slow, and a page that
+  was still loading no longer opens the wallet again or brings back the network
+  you left.
