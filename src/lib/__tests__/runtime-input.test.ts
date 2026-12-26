@@ -24,6 +24,15 @@ describe("runtime-input", () => {
     expect(parseAmountInput("nope")).toBeNull();
   });
 
+  // The wallet shows a balance of a thousand as "1,000", so that must not be read as 1.
+  it("refuses a comma that may separate thousands", () => {
+    expect(parseAmountInput("1,000")).toBeNull();
+    expect(parseAmountInput(" 12,345 ")).toBeNull();
+    expect(() => parseTypedInput("999,999", "decimal")).toThrow("Enter a number.");
+    expect(parseAmountInput("0,125")).toEqual({ __fixed__: "0.125" });
+    expect(parseAmountInput("1,0000")).toEqual({ __fixed__: "1" });
+  });
+
   it("reads a list or dict also when the contract says what it holds", () => {
     expect(parseTypedInput('["abc", "def"]', "list[str]")).toEqual(["abc", "def"]);
     expect(parseTypedInput('{"abc": 5}', "dict[str, int]")).toEqual({ abc: 5 });

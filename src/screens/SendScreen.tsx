@@ -29,6 +29,7 @@ import {
   parseAmountInput,
   type RuntimeNumeric
 } from "../lib/runtime-input";
+import { AMOUNT_HINT } from "../lib/dex";
 import {
   scheduleTransactionStatusToast,
   showTransactionSentToast,
@@ -82,7 +83,7 @@ export function SendScreen({ navigation, route }: RootStackScreenProps<"Send">) 
   const startReview = async (typed: string, confirmed = false, wanted = amount, canLower = isMax): Promise<void> => {
     const context = review.capture();
     const parsedAmount = parseAmountInput(wanted);
-    if (parsedAmount == null) { setError("Enter a valid amount."); return; }
+    if (parsedAmount == null) { setError(AMOUNT_HINT); return; }
     setError(null); setEstimating(true);
     try {
       const recipient = (await rpc.lookupAccount(typed)) ?? { account: typed, name: null, image: null };

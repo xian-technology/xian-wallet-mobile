@@ -1,4 +1,4 @@
-import { fixed, parseContractJson } from "@xian-tech/client";
+import { decimalText, fixed, parseContractJson } from "@xian-tech/client";
 
 export type RuntimeFixed = { __fixed__: string };
 export type RuntimeNumeric = number | bigint | RuntimeFixed;
@@ -15,13 +15,9 @@ function safeBigIntToNumber(value: bigint): number | bigint {
   return value >= minSafe && value <= maxSafe ? Number(value) : value;
 }
 
-function normalizeDecimalText(value: string): string {
-  return value.trim().replace(",", ".");
-}
-
 function parseFixedInput(value: string): RuntimeFixed | null {
   try {
-    return fixed(normalizeDecimalText(value));
+    return fixed(decimalText(value));
   } catch {
     return null;
   }
@@ -69,7 +65,7 @@ export function parsePositiveIntegerInput(value: string): number | bigint | null
 }
 
 export function parseAmountInput(value: string): RuntimeNumeric | null {
-  const trimmed = normalizeDecimalText(value);
+  const trimmed = decimalText(value);
   if (INTEGER_PATTERN.test(trimmed)) {
     return parsePositiveIntegerInput(trimmed);
   }

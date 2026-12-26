@@ -31,6 +31,7 @@ import {
   type DexQuote,
   loadDexSnapshot,
   minReceived,
+  amountError,
   runtimeFixedFromString,
   sortedDexTokens,
   tokenByContract,
@@ -509,7 +510,7 @@ export function TradeScreen({ navigation }: RootStackScreenProps<"Trade">) {
     : tokens.length < 2
       ? "No swap tokens"
       : !quote
-        ? quoteState.error ? "No route" : "Enter amount"
+        ? quoteState.error && !amountError(amount) ? "No route" : "Enter amount"
         : insufficient
           ? `Not enough ${tokenSymbol(from)}`
           : blocked
@@ -633,7 +634,7 @@ function quoteFor(
 ): { quote: DexQuote | null; error: string | null } {
   const parsed = runtimeFixedFromString(amount);
   if (!snapshot?.available || !parsed || parsed.__fixed__ === "0") {
-    return { quote: null, error: null };
+    return { quote: null, error: amountError(amount) };
   }
   if (!fromToken || !toToken) {
     return { quote: null, error: "Select both tokens." };
